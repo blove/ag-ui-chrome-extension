@@ -2,6 +2,9 @@
 
 **Date:** 2026-12-23 · **After:** 0.2.0 (tag `v0.2.0`) · **Branch:** `release/0.3.0`
 
+**Submitted for review on 2026-12-23.** The storage text in §3.2 and the test instructions in §4 were
+corrected during the submission.
+
 A checklist for the Chrome Web Store developer dashboard. The text is copied from
 `packages/devtools/listing/copy.md` and the images from `packages/devtools/listing/out/`. If one of
 those changes, update it there and copy it here again.
@@ -36,9 +39,9 @@ disable the extension on update, and shows no consent prompt.
 
 ## 1. Package tab
 
-- [ ] Upload `ag-ui-devtools-0.3.0.zip`. For an item that is already on the store: **Package** →
-      **Upload new package**. If neither 0.1.0 nor 0.2.0 was ever submitted: **New item**, and fill in
-      every field below, §2.4 to §2.6 included.
+- [ ] Upload `ag-ui-devtools-0.3.0.zip`. The item is already on the
+      [store](https://chromewebstore.google.com/detail/ag-ui-devtools/bfdacpjjmapclfedhocdbogihggpnkob),
+      so use **Package** → **Upload new package**, not **New item**.
 - [ ] Confirm the dashboard reads version **0.3.0** and shows no manifest errors.
 
 ---
@@ -140,7 +143,9 @@ Unchanged: `packages/devtools/public/icons/icon-128.png`.
 
 ## 3. Privacy practices tab
 
-Every answer is the same as for 0.2.0, repeated here for checking.
+The answers are the same as in the 0.2.0 checklist, except for one phrase in the storage justification.
+Compare every field with the dashboard rather than assuming the last checklist was pasted: at this
+submission, single purpose and storage still had older text that left out LangGraph and Developer mode.
 
 ### 3.1 Single purpose description
 
@@ -152,7 +157,7 @@ Capture and inspect AI agent event streams (the AG-UI protocol and LangGraph Pla
 
 **storage**
 ```
-chrome.storage.local holds one thing - the per-origin Developer mode switch, off by default, removed when the user turns it off or revokes the origin. chrome.storage.session mirrors each inspected tab's captured events and detection state so they survive the service worker being suspended; Chrome clears it when the browser closes. Nothing is synced and nothing is written to disk unless the user exports a capture themselves. The per-origin capture opt-in is Chrome's own optional host permission grant, not a stored value.
+chrome.storage.local holds one thing - the per-origin Developer mode switch, off by default, removed when the user turns it off or revokes the origin. chrome.storage.session mirrors each inspected tab's captured events and detection state so they survive the service worker being suspended; Chrome clears it when the browser closes. Nothing is synced, and no captured data is written to disk unless the user exports a capture themselves. The per-origin capture opt-in is Chrome's own optional host permission grant, not a stored value.
 ```
 
 **scripting**
@@ -192,28 +197,16 @@ fetched. The new fonts ship in the package.
 
 ## 4. Test instructions (reviewer notes)
 
-The links work once the `v0.3.0` tag exists.
+The field holds 500 characters and cuts off the rest without a warning. This text is 494. The link works
+once the `v0.3.0` tag exists.
 
 ```
-AG-UI DevTools is a Chrome DevTools panel for debugging AI-agent event streams (the AG-UI protocol and LangGraph Platform). It needs no account, no login and no backend.
-
-QUICKEST CHECK - works on any page, needs no agent app:
-1. Download a demo capture: https://github.com/blove/ag-ui-chrome-extension/raw/v0.3.0/packages/devtools/listing/fixtures/demo.agui.jsonl (also demo-langgraph.agui.jsonl and demo-genui.agui.jsonl in the same folder).
-2. Open any web page, open DevTools (F12), and choose the "AG-UI" panel (behind the >> overflow if the tab strip is full).
-3. Click Import and choose the file. The Timeline fills with two runs; the toolbar shows "1 issue" - click the red row near the end to see the protocol violation. Runs, State, Messages, UI and Session show the same capture from other angles. The demo-genui file shows the UI tab's component tree; demo-langgraph shows a LangGraph Platform stream and, under Session > Export, an enabled "Download Threadplane test" button.
-Importing reads a local file only; nothing is uploaded.
-
-LIVE CAPTURE:
-- On http://localhost, 127.0.0.1 or 0.0.0.0, capture is on by default (the content scripts are registered for those origins in the manifest). Any app that streams AG-UI or LangGraph Platform events over server-sent events appears in the panel live.
-- On any other origin the panel shows "Enable capture for <origin>". Clicking it requests that one origin through chrome.permissions (optional_host_permissions) and registers the content scripts for it with chrome.scripting.registerContentScripts; the panel then offers to reload the page, which capture needs. Nothing is captured on an origin the user has not enabled.
-- The toolbar icon shows a badge (AG, LG or A+L) on a tab whose page has spoken AG-UI or LangGraph Platform, on enabled origins only. The icon has no popup.
-
-DEVELOPER MODE (off by default):
-- The Simulate tab (and Session > Run simulator) has a "Developer mode for <origin>" switch, offered only on an origin where capture is enabled, stored per origin in chrome.storage.local, and shown by a banner on every panel tab while on.
-- With it on, the Simulate tab can "Arm" a script for the page's NEXT agent run - e.g. an interrupt awaiting approval, a subagent handoff, or a malformed event - so an app's approval UI can be exercised without calling a model. The script is JSON data, delivered to the page's top frame as a DOM CustomEvent; the extension never executes it. It only has an effect on an app built to listen for it: a Threadplane development build that includes its DevTools hook, such as an Angular app on Threadplane 0.3.4 to 0.3.7. On any other page the arm is reported as unanswered and nothing changes.
-- The switch is checked by the extension's isolated content script against the page's own origin before anything is dispatched.
-
-PRIVACY: the extension makes no network requests of its own, has no static host permissions, captures no headers except content-type, and keeps captures in memory and chrome.storage.session only. Export (to a file the user chooses) is the only way data leaves the panel. Policy: https://github.com/blove/ag-ui-chrome-extension/blob/main/PRIVACY.md. Source (MIT): https://github.com/blove/ag-ui-chrome-extension
+No login or backend needed.
+1. Save this file: https://github.com/blove/ag-ui-chrome-extension/raw/v0.3.0/packages/devtools/listing/fixtures/demo.agui.jsonl
+2. On any web page, open DevTools and choose the AG-UI panel (it may be behind >>).
+3. Click Import and pick the file. The Timeline shows two runs and 1 issue.
+Live capture is on by default on localhost. Elsewhere, click Enable capture, approve that site, then reload.
+Developer mode is off by default and only affects apps built for it.
 ```
 
 ---
@@ -232,7 +225,7 @@ PRIVACY: the extension makes no network requests of its own, has no static host 
 - [ ] If an earlier version was on the store: in a profile that had it with a non-localhost origin
       enabled, update and confirm capture still works there without granting again.
 - [ ] Import `demo.agui.jsonl` and check the panel against the screenshots.
-- [ ] Update the README's "Status" section, which says the extension is not on the store yet.
+- [x] Update the README's "Status" section, which said the extension was not on the store yet.
 - [ ] Then publish the next Threadplane release. After it, consider adding Signals and Simulate to "What
       it does". They are left out for now because Angular apps on Threadplane 0.4.0 send no reports.
 

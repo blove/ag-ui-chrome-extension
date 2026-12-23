@@ -10,7 +10,9 @@ the wire: every event in order, grouped into runs, with the protocol violations 
 
 ## Status
 
-**Pre-release, and phase 1 is functionally complete.** Not yet on the Chrome Web Store.
+**On the [Chrome Web Store](https://chromewebstore.google.com/detail/ag-ui-devtools/bfdacpjjmapclfedhocdbogihggpnkob).**
+Each version is reviewed by Google first, so the store can be a version behind the latest
+[GitHub release](https://github.com/blove/ag-ui-chrome-extension/releases).
 
 Capture works end to end: `src/inject/` patches `fetch`, `XMLHttpRequest`, and `EventSource` in the
 page's own world, tees the SSE bodies, and relays them across the world boundary to a service-worker
@@ -49,9 +51,6 @@ the validator rules, run metrics, the RFC 6902 JSON Patch state timeline, and th
 codec with redaction. Unit tests sit beside the sources, and a Playwright harness drives the
 extension in a real browser against real sockets.
 
-What is not done: the Chrome Web Store submission itself. The listing pipeline is built and all five
-of its screenshots render — see [Store listing assets](#store-listing-assets).
-
 ## Privacy
 
 The tool sits on the wire where prompts and completions flow, so its posture is non-negotiable:
@@ -65,8 +64,8 @@ The tool sits on the wire where prompts and completions flow, so its posture is 
   only statically registered content-script matches; any other origin is designed to take one click
   and a reload, registered at runtime via `chrome.scripting.registerContentScripts`.
 - **No persistence by default.** Capture is designed to live in memory with a
-  `chrome.storage.session` mirror that Chrome clears on browser close. Nothing touches disk unless
-  you export.
+  `chrome.storage.session` mirror that Chrome clears on browser close. No captured data touches disk
+  unless you export.
 - **Headers are never captured** except `content-type`. `Authorization` and cookies are never read,
   never stored, never exported.
 - **Redaction on export is opt-in, and off by default.** Message text, reasoning content, tool
@@ -211,7 +210,7 @@ every push and pull request. `screenshot:panel` is the gate that catches an unst
 panel — the whole of the rest of that list once passed on a `dist/` whose panel had no stylesheet
 at all. Pushing a `v*` tag runs the same checks and attaches `ag-ui-devtools-<version>.zip` to a
 GitHub release.
-Chrome Web Store upload is manual.
+Chrome Web Store upload is manual; [`docs/store/`](docs/store/) holds the checklist for each submission.
 
 ## Contributing
 
