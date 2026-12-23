@@ -5,8 +5,8 @@
  *   pnpm --filter ag-ui-harness acceptance:threadplane [<threadplane-dir>]
  *
  * The Threadplane checkout comes from argv[2], else THREADPLANE_DIR, else ~/repos/angular-agent-framework. It is
- * only READ: its built `dist/libs/*` packages are bundled (not its sources), and its node_modules
- * supply Angular, React, rxjs and @ag-ui/client. Needs `pnpm --filter ag-ui-devtools build` first.
+ * read, and built when its `dist/` is out of date (see BUILDING, below): its `dist/libs/*` packages
+ * are bundled, not its sources, and its node_modules supply Angular, React, rxjs and @ag-ui/client.
  *
  * Steps: esbuild-bundle the pages into a temp dir, serve them on `http://localhost:<port>/` (the
  * localhost family is captured without a grant), load `threadplane-page.ts` in Chromium with the
@@ -26,10 +26,13 @@
  * the agent shows the template's interrupt, a resume acks `consumed` run 1 and completes the run —
  * with ZERO requests to the agent endpoints (a Playwright request listener and the server both
  * count) — and the Signals reports the scripted runs produce reach the worker like any others. One
- * unarmed submit per adapter afterwards must make a request, so the zero is not vacuous.
+ * unarmed submit per adapter afterwards must make a request to that adapter's own endpoint, so the
+ * zero is not vacuous. The zero is read again just before that submit: it covers a request that a
+ * scripted run makes late.
  *
  * REACT. `threadplane-react-page.ts` puts an AG-UI session under `@threadplane/react`'s provider and
- * goes through the same arm cycle. React has its own development tools, so Angular says nothing of it.
+ * goes through the same thread switch and the same arm cycle. React has its own development tools,
+ * agent ids included, so Angular says nothing of it.
  *
  * THE UI INSPECTOR (§14.5, cacheplane/threadplane#1215). Last, on a fresh page and a cleared buffer:
  * `threadplane-render-page.ts` runs one AG-UI run over a real network transport against this server's
@@ -43,10 +46,14 @@
  * reports — an imported capture) agree for the A2UI surface against the inferred basic catalog; a
  * json-render spec carries no catalog on the wire, so without the report every node reads rendered.
  *
- * BUILDING THREADPLANE. When a package in `LIBS` has no `dist/libs/<package>`, or one older than any of
- * its source files, the packages are built with the checkout's own Nx. The
- * checkout's `git status --porcelain` is read before and after and must not change: the build
- * writes only `dist/` (ignored), and this script never writes anywhere else in it.
+ * BUILDING. The extension is rebuilt when `packages/devtools/dist` is missing, or older than any
+ * file it is built from. A dist named by AGUI_EXTENSION_DIST is somebody else's to build, so an old
+ * one there stops the run instead.
+ *
+ * Threadplane is built with its own Nx when a package in `LIBS` has no `dist/libs/<package>`, or one
+ * older than any of its source files. The checkout's `git status --porcelain` is read before and
+ * after and must not change: the build writes only `dist/` (ignored), and this script never writes
+ * anywhere else in it.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
@@ -71,6 +78,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 
 import {
   clearCapture,
+  EXTENSION_DIST,
   launchWithExtension,
   readCapture,
   readSettledCapture,
@@ -168,20 +176,48 @@ function builtAt(pkg: string): number {
 }
 
 /**
- * The newest modification time of any source file of `pkg`. Git lists them: a package keeps its
- * entry points in folders of their own (`libs/angular/{src,chat,a2ui,render,…}`), beside generated
- * and installed files that say nothing about staleness. `-o` counts a file not added yet.
+ * The newest modification time of any source file under `paths` in `checkout`. Git lists them: a
+ * package keeps its entry points in folders of their own (`libs/angular/{src,chat,a2ui,render,…}`),
+ * beside generated and installed files that say nothing about staleness. `-o` counts a file not
+ * added yet.
  */
-function sourcesChangedAt(pkg: string): number {
-  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '--', `libs/${pkg}`], {
-    cwd: threadplane,
+function sourcesChangedAt(checkout: string, ...paths: string[]): number {
+  const files = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '--', ...paths], {
+    cwd: checkout,
     encoding: 'utf8',
   });
   return files
     .split('\n')
-    .map((file) => join(threadplane, file))
-    .filter((path) => path !== threadplane && existsSync(path))
+    .map((file) => join(checkout, file))
+    .filter((path) => path !== checkout && existsSync(path))
     .reduce((newest, path) => Math.max(newest, statSync(path).mtimeMs), 0);
+}
+
+const devtools = resolve(here, '../../devtools');
+/** What `vite build` reads. The scripts and the listing beside them do not reach `dist/`. */
+const EXTENSION_SOURCES = ['src', 'public', 'manifest.config.ts', 'vite.config.ts', 'package.json'];
+
+/** Whether `EXTENSION_DIST` is missing, or older than the extension's sources. */
+function extensionIsStale(): boolean {
+  const manifest = join(EXTENSION_DIST, 'manifest.json');
+  return !existsSync(manifest) || statSync(manifest).mtimeMs < sourcesChangedAt(devtools, ...EXTENSION_SOURCES);
+}
+
+/** The run loads the BUILT extension, so an old build would pass or fail for code that is gone. */
+function ensureExtensionBuilt(): void {
+  if (!extensionIsStale()) {
+    console.log('Extension dist is up to date with its sources; not rebuilding.');
+    return;
+  }
+  if (resolve(EXTENSION_DIST) !== join(devtools, 'dist')) {
+    throw new Error(
+      `the extension build in ${EXTENSION_DIST} (AGUI_EXTENSION_DIST) is missing or older than the sources in ${devtools}. ` +
+        'Rebuild it, or unset AGUI_EXTENSION_DIST to have this script build packages/devtools/dist.',
+    );
+  }
+  console.log('Building the extension (packages/devtools/dist is missing or older than its sources)…');
+  execFileSync('pnpm', ['build'], { cwd: devtools, stdio: ['ignore', 'ignore', 'inherit'] });
+  if (extensionIsStale()) throw new Error('packages/devtools/dist is still older than its sources after a build.');
 }
 
 function gitStatus(): string {
@@ -194,7 +230,7 @@ function gitStatus(): string {
  * package can be asked for again on the next run.
  */
 function ensureThreadplaneBuilt(): void {
-  const stale = LIBS.filter((pkg) => builtAt(pkg) < sourcesChangedAt(pkg));
+  const stale = LIBS.filter((pkg) => builtAt(pkg) < sourcesChangedAt(threadplane, `libs/${pkg}`));
   const before = gitStatus();
   console.log(`Threadplane git status before: ${before.trim() === '' ? 'clean' : `\n${before}`}`);
   if (stale.length > 0) {
@@ -277,9 +313,20 @@ async function bundle(): Promise<void> {
   });
 }
 
-/** Requests that reached the server's agent endpoints — what a scripted run must never cause. */
-const agentHits: string[] = [];
-const isAgentPath = (path: string): boolean => /^\/(langgraph|agui)(\/|\?|$)/.test(path);
+/** A request to an agent endpoint, which a scripted run must never cause. */
+interface AgentRequest {
+  adapter: SimAdapter;
+  line: string;
+}
+/** Those that reached the server. `OpenPage.requests` holds the browser's side. */
+const agentHits: AgentRequest[] = [];
+
+/** The adapter whose endpoint a path belongs to: each page's agents use one per adapter. */
+function endpointOf(path: string): SimAdapter | undefined {
+  const [, name] = /^\/(langgraph|agui)(?:\/|\?|$)/.exec(path) ?? [];
+  if (name === undefined) return undefined;
+  return name === 'agui' ? 'ag-ui' : 'langgraph';
+}
 
 function serve(): Promise<Server> {
   const server = createServer((req, res) => {
@@ -297,7 +344,8 @@ function serve(): Promise<Server> {
     } else if (req.url === '/genui' && req.method === 'POST') {
       genui(req, res);
     } else {
-      if (isAgentPath(req.url ?? '')) agentHits.push(`${req.method ?? '?'} ${req.url ?? ''}`);
+      const adapter = endpointOf(req.url ?? '');
+      if (adapter) agentHits.push({ adapter, line: `${req.method ?? '?'} ${req.url ?? ''}` });
       res.writeHead(404).end();
     }
   });
@@ -522,7 +570,6 @@ async function simulate(
   page: Page,
   tabId: number,
   adapter: SimAdapter,
-  requests: string[],
   failures: string[],
 ): Promise<void> {
   const fail = (message: string): void => {
@@ -532,8 +579,6 @@ async function simulate(
   // The extension's own template — what the Simulate tab arms for "Interrupt (approval)".
   const command = armCommand(armId, templateScript(adapter, 'interrupt'));
   if (!parseArmCommand(command).ok) fail('the extension’s own interrupt template does not validate');
-  const requestsBefore = requests.length;
-  const hitsBefore = agentHits.length;
 
   const dispatch = await simulator.arm(ctx, tabId, command);
   console.log(`\n${who}, ${adapter}: arm ${armId} → ${JSON.stringify(dispatch)}`);
@@ -541,7 +586,8 @@ async function simulate(
   let acks = await waitForAck(ctx, armId, 'armed');
   console.log(`  acks after arm:    ${JSON.stringify(acks)}`);
 
-  const first = await drive(page, adapter, { submit: 'Refund order 1234.' });
+  const asked = 'Refund order 1234.';
+  const first = await drive(page, adapter, { submit: asked });
   acks = await waitForAck(ctx, armId, 'consumed', 0);
   console.log(`  acks after submit: ${JSON.stringify(acks)}`);
   console.log(`  agent after submit: outcome=${String(first.outcome)} status=${first.status} interrupts=${JSON.stringify(first.interrupts)} error=${String(first.error)}`);
@@ -561,6 +607,10 @@ async function simulate(
   if (second.interrupts.length > 0) fail(`the interrupt is still pending after the resume: ${JSON.stringify(second.interrupts)}`);
   if (second.status !== 'idle') fail(`the run did not complete: status ${second.status}`);
   if (second.messages.at(-1) !== DONE) fail(`the last message is not the template's answer: ${JSON.stringify(second.messages.at(-1))}`);
+  // The app shows what its user typed. A template that scripted the message too would double it.
+  if (second.messages.filter((message) => message === asked).length !== 1) {
+    fail(`the user's message is not shown exactly once: ${JSON.stringify(second.messages)}`);
+  }
 
   const expected: Ack[] = [
     { v: 1, armId, state: 'armed' },
@@ -568,27 +618,49 @@ async function simulate(
     { v: 1, armId, state: 'consumed', run: 1 },
   ];
   if (!isDeepStrictEqual(acks, expected)) fail(`acks differ:\n  expected ${JSON.stringify(expected)}\n  actual   ${JSON.stringify(acks)}`);
-
-  const madeRequests = requests.slice(requestsBefore);
-  const madeHits = agentHits.slice(hitsBefore);
-  console.log(`  agent-endpoint requests during the scripted runs: browser ${String(madeRequests.length)}, server ${String(madeHits.length)}`);
-  if (madeRequests.length > 0 || madeHits.length > 0) {
-    fail(`the scripted runs reached the network: ${JSON.stringify([...madeRequests, ...madeHits])}`);
-  }
 }
 
-/** One UNARMED submit per adapter must reach the network — proof the zero above can fail. */
-async function controlRequests(who: string, page: Page, adapters: readonly SimAdapter[], requests: string[], failures: string[]): Promise<void> {
+/** How many agent requests the browser and the server had counted at one moment. */
+interface RequestCount {
+  browser: number;
+  server: number;
+}
+const countNow = (requests: AgentRequest[]): RequestCount => ({ browser: requests.length, server: agentHits.length });
+
+/** The requests to `adapter`'s endpoint since `from`, on both sides. */
+function requestsSince(from: RequestCount, adapter: SimAdapter, requests: AgentRequest[]): Record<keyof RequestCount, string[]> {
+  const mine = (list: AgentRequest[]): string[] => list.filter((made) => made.adapter === adapter).map((made) => made.line);
+  return { browser: mine(requests.slice(from.browser)), server: mine(agentHits.slice(from.server)) };
+}
+
+/**
+ * The two halves of "a scripted run makes no request", per adapter: none to its endpoint since
+ * `armedFrom`, then one from an UNARMED submit, which proves the zero can fail.
+ *
+ * The zero is read right before the submit, not when the scripted run settled: a request made in
+ * between belongs to the script, and would otherwise be counted by neither half.
+ */
+async function controlRequests(
+  who: string,
+  page: Page,
+  adapters: readonly SimAdapter[],
+  requests: AgentRequest[],
+  armedFrom: RequestCount,
+  failures: string[],
+): Promise<void> {
   for (const adapter of adapters) {
-    const before = requests.length;
-    const hitsBefore = agentHits.length;
+    const scripted = requestsSince(armedFrom, adapter, requests);
+    console.log(`\n${who}, ${adapter}: requests to its endpoint from the scripted runs until the control: browser ${String(scripted.browser.length)}, server ${String(scripted.server.length)}`);
+    if (scripted.browser.length > 0 || scripted.server.length > 0) {
+      failures.push(`${who}, simulator (${adapter}): the scripted runs reached the network: ${JSON.stringify(scripted)}`);
+    }
+    const before = countNow(requests);
     await drive(page, adapter, { submit: 'unarmed' });
-    const made = requests.slice(before);
-    const hits = agentHits.slice(hitsBefore);
-    console.log(`\n${who}, control (${adapter}, unarmed): browser ${String(made.length)} request(s), server ${String(hits.length)} hit(s): ${JSON.stringify(made)}`);
+    const made = requestsSince(before, adapter, requests);
+    console.log(`${who}, control (${adapter}, unarmed): browser ${String(made.browser.length)} request(s), server ${String(made.server.length)} hit(s): ${JSON.stringify(made.browser)}`);
     // Both counters, because the zero is claimed of both.
-    if (made.length === 0 || hits.length === 0) {
-      failures.push(`${who}, control (${adapter}): an unarmed submit reached the browser listener ${String(made.length)} and the server ${String(hits.length)} times, so the zero proves nothing`);
+    if (made.browser.length === 0 || made.server.length === 0) {
+      failures.push(`${who}, control (${adapter}): an unarmed submit reached its endpoint ${String(made.browser.length)} times by the browser's count and ${String(made.server.length)} by the server's, so the zero proves nothing`);
     }
   }
 }
@@ -604,7 +676,7 @@ interface OpenPage {
   page: Page;
   tabId: number;
   /** Every request the page makes to an agent endpoint, from the browser's side. */
-  requests: string[];
+  requests: AgentRequest[];
   pageErrors: string[];
 }
 
@@ -613,9 +685,10 @@ async function openPage(ctx: BrowserContext, origin: string, name: (typeof PAGES
   const page = await ctx.newPage();
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
-  const requests: string[] = [];
+  const requests: AgentRequest[] = [];
   page.on('request', (request) => {
-    if (isAgentPath(new URL(request.url()).pathname)) requests.push(`${request.method()} ${request.url()}`);
+    const adapter = endpointOf(new URL(request.url()).pathname);
+    if (adapter) requests.push({ adapter, line: `${request.method()} ${request.url()}` });
   });
   await page.goto(`${origin}/${name}.html`);
   await page.waitForFunction(() => (window as unknown as AcceptanceWindow).__TP_DONE__ === true, null, { timeout: 30_000 });
@@ -670,18 +743,25 @@ function checkOneAgent(who: string, adapter: SimAdapter, reports: ThreadplaneDev
  * One agent's reports on both sides of its thread switch: the runs went to two threads, each side
  * reported exactly what its run writes, and the whole is still one agent.
  */
-function checkSwitchedAgent(adapter: SimAdapter, all: ThreadplaneDevtoolsReport[], switches: ThreadSwitch[], failures: string[]): void {
+function checkSwitchedAgent(
+  framework: string,
+  adapter: SimAdapter,
+  all: ThreadplaneDevtoolsReport[],
+  switches: ThreadSwitch[],
+  failures: string[],
+): void {
+  const who = `${framework}, ${adapter}`;
   const mine = all.filter((r) => r.adapter === adapter);
-  checkOneAgent(adapter, adapter, mine, failures);
+  checkOneAgent(who, adapter, mine, failures);
   const moved = switches.filter((s) => s.adapter === adapter);
   const [change] = moved;
   if (moved.length !== 1 || change === undefined || change.from === change.to) {
-    failures.push(`${adapter}: expected one switch between two threads, got ${JSON.stringify(moved)}`);
+    failures.push(`${who}: expected one switch between two threads, got ${JSON.stringify(moved)}`);
     return;
   }
   // The transport saw both threads: `switchThread` alone could be a relabelled signal.
   if (!isDeepStrictEqual(change.servedThreads, [change.from, change.to])) {
-    failures.push(`${adapter}: the runs were served on ${JSON.stringify(change.servedThreads)}, expected ${JSON.stringify([change.from, change.to])}`);
+    failures.push(`${who}: the runs were served on ${JSON.stringify(change.servedThreads)}, expected ${JSON.stringify([change.from, change.to])}`);
   }
   const sides = [
     [String(change.from), all.slice(0, change.reportsBefore)],
@@ -689,10 +769,10 @@ function checkSwitchedAgent(adapter: SimAdapter, all: ThreadplaneDevtoolsReport[
   ] as const;
   for (const [thread, side] of sides) {
     const reports = side.filter((r) => r.adapter === adapter);
-    console.log(`\n${adapter} on ${thread}: ${String(reports.length)} reports, v ${[...new Set(reports.map((r) => r.v))].join(', ')}, agent ${[...new Set(reports.map((r) => r.agent.slice(0, 8)))].join(', ')}`);
+    console.log(`\n${who} on ${thread}: ${String(reports.length)} reports, v ${[...new Set(reports.map((r) => r.v))].join(', ')}, agent ${[...new Set(reports.map((r) => r.agent.slice(0, 8)))].join(', ')}`);
     for (const r of reports) console.log(`  #${String(r.seq).padStart(2)} ${r.eventType.padEnd(22)} ${JSON.stringify(r.wrote)}`);
     if (!isDeepStrictEqual(pairs(reports), EXPECTED[adapter])) {
-      failures.push(`${adapter} on ${thread}: [eventType, wrote] differs:\n` +
+      failures.push(`${who} on ${thread}: [eventType, wrote] differs:\n` +
         `  expected ${JSON.stringify(EXPECTED[adapter])}\n  actual   ${JSON.stringify(pairs(reports))}`);
     }
   }
@@ -707,7 +787,8 @@ async function simulatorPhase(
   heardBefore: number,
   failures: string[],
 ): Promise<void> {
-  for (const adapter of adapters) await simulate(ctx, who, page, tabId, adapter, requests, failures);
+  const armedFrom = countNow(requests);
+  for (const adapter of adapters) await simulate(ctx, who, page, tabId, adapter, failures);
   // A scripted run goes through the session's real code, so it reports like any run. Read before
   // the control submits, which report too.
   const all = await reportsHeldFor(ctx, page, `${who}, after the scripted runs`, failures);
@@ -716,12 +797,16 @@ async function simulatorPhase(
     console.log(`  ${adapter}: ${String(scripted.length)} reports from the scripted runs: ${scripted.map((r) => r.eventType).join(', ')}`);
     checkOneAgent(`${who}, ${adapter} scripted`, adapter, scripted, failures);
   }
-  await controlRequests(who, page, adapters, requests, failures);
+  await controlRequests(who, page, adapters, requests, armedFrom, failures);
   if (pageErrors.length) failures.push(`${who}: page errors after the simulator: ${pageErrors.join(' | ')}`);
 }
 
+const switchesOf = (page: Page): Promise<ThreadSwitch[]> =>
+  page.evaluate(() => (window as unknown as AcceptanceWindow).__TP_SWITCHES__);
+
 async function main(): Promise<void> {
   console.log(`Threadplane: ${threadplane}`);
+  ensureExtensionBuilt();
   ensureThreadplaneBuilt();
   await bundle();
   const server = await serve();
@@ -736,19 +821,24 @@ async function main(): Promise<void> {
 
     const angular = await openPage(ctx, origin, 'threadplane-page', failures);
     const reports = await reportsHeldFor(ctx, angular.page, 'Angular, two runs per adapter', failures);
-    const switches = await angular.page.evaluate(() => (window as unknown as AcceptanceWindow).__TP_SWITCHES__);
-    for (const adapter of ['ag-ui', 'langgraph'] as const) checkSwitchedAgent(adapter, reports, switches, failures);
+    const switches = await switchesOf(angular.page);
+    for (const adapter of ['ag-ui', 'langgraph'] as const) checkSwitchedAgent('Angular', adapter, reports, switches, failures);
     if (new Set(reports.map((r) => r.agent)).size !== 2) failures.push('the AG-UI and the LangGraph agent do not have two agent ids');
     await simulatorPhase(ctx, 'Angular', angular, ['langgraph', 'ag-ui'], reports.length, failures);
     await angular.page.close();
 
     await clearCapture(ctx);
     const react = await openPage(ctx, origin, 'threadplane-react-page', failures);
-    await simulatorPhase(ctx, 'React', react, ['ag-ui'], 0, failures);
+    const reactReports = await reportsHeldFor(ctx, react.page, 'React, two runs', failures);
+    checkSwitchedAgent('React', 'ag-ui', reactReports, await switchesOf(react.page), failures);
+    await simulatorPhase(ctx, 'React', react, ['ag-ui'], reactReports.length, failures);
     await react.page.close();
 
     // The UI inspector, on its own page and a cleared buffer.
     await uiInspector(ctx, origin, failures);
+  } catch (error) {
+    // Kept with the failures already found, one of which is often its cause.
+    failures.push(`the run stopped early: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
   } finally {
     await ctx.close();
     await new Promise((r) => server.close(r));
@@ -758,7 +848,7 @@ async function main(): Promise<void> {
     console.error(`\nFAIL\n- ${failures.join('\n- ')}`);
     process.exitCode = 1;
   } else {
-    console.log('\nPASS: every report the real Threadplane build dispatched reached the worker, in order, unchanged: LangGraph’s at v 1, AG-UI’s at v 2, one agent id each across a thread switch.');
+    console.log('\nPASS: every report the real Threadplane build dispatched reached the worker, in order, unchanged: LangGraph’s at v 1, AG-UI’s at v 2, one agent id each across a thread switch, in Angular and, for AG-UI, in React.');
     console.log('PASS: the extension’s interrupt templates scripted both adapters in Angular, and AG-UI in React, through armed → consumed 0 → interrupt → resume → consumed 1 → idle, with no agent-endpoint request.');
     console.log('PASS: the real build’s render reports reached the worker for both surfaces (the unknown type → unresolved, the rest → mounted), and the UI tab’s model badges that type and its child; from the wire alone, the A2UI surface reads the same against the inferred basic catalog.');
   }

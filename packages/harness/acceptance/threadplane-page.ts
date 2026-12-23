@@ -23,12 +23,12 @@
  */
 import { runInInjectionContext, type Provider } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
-import { EventType, type BaseEvent } from '@ag-ui/client';
-import { FakeAgent, createSession as createAgUiSession, type Session } from '@threadplane/ag-ui';
+import { createSession as createAgUiSession, type Session } from '@threadplane/ag-ui';
 import { createAgentRef, injectAgent, provideAgent, type Agent, type AgentRef, type AgentSessionLike } from '@threadplane/angular';
 import { MockAgentTransport, createSession as createLangGraphSession, type LangGraphSession } from '@threadplane/langgraph';
 
 import { finish, recordReports, simDriver, until, type SimAdapter, type SimTarget } from './page-support';
+import { scriptedAgent } from './scripted-agent';
 
 const w = recordReports();
 
@@ -54,31 +54,10 @@ async function switchThread(
 }
 
 async function runAgUi(): Promise<void> {
-  const events = [
-    { type: EventType.TEXT_MESSAGE_START, messageId: 'm1', role: 'assistant' },
-    { type: EventType.TEXT_MESSAGE_CONTENT, messageId: 'm1', delta: 'Hel' },
-    { type: EventType.TEXT_MESSAGE_END, messageId: 'm1' },
-    { type: EventType.STATE_SNAPSHOT, snapshot: { count: 1 } },
-    { type: EventType.STATE_DELTA, delta: [{ op: 'replace', path: '/count', value: 2 }] },
-    { type: EventType.TOOL_CALL_START, toolCallId: 't1', toolCallName: 'search', parentMessageId: 'm1' },
-    { type: EventType.TOOL_CALL_ARGS, toolCallId: 't1', delta: '{"q":"x"}' },
-    { type: EventType.TOOL_CALL_END, toolCallId: 't1' },
-    { type: EventType.CUSTOM, name: 'progress', value: { step: 1 } },
-  ] as BaseEvent[];
   const servedThreads: (string | null)[] = [];
-  class RecordingAgent extends FakeAgent {
-    override run(input: Parameters<FakeAgent['run']>[0]): ReturnType<FakeAgent['run']> {
-      servedThreads.push(input.threadId);
-      return super.run(input);
-    }
-  }
   const agent = await agentFrom(AG_UI, provideAgent(AG_UI, {
     threadId: 'ag-ui-thread-1',
-    createSession: async (context) =>
-      createAgUiSession({
-        ...context,
-        agent: new RecordingAgent({ delayMs: 0, script: [{ when: 'initial', events }] }),
-      }),
+    createSession: async (context) => createAgUiSession({ ...context, agent: scriptedAgent(servedThreads) }),
   }));
   await agent.submit({ message: 'hi' });
   await switchThread('ag-ui', agent, 'ag-ui-thread-2', servedThreads);

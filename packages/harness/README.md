@@ -61,8 +61,10 @@ AG-UI.
 Local only, on demand. It proves what no fixture here can: that sessions from a real Threadplane
 build report to the extension, and take scripted runs from it.
 
-    pnpm --filter ag-ui-devtools build
     pnpm --filter ag-ui-harness acceptance:threadplane <threadplane-checkout>
+
+It builds the extension first when `packages/devtools/dist` is missing or older than its sources.
+With `AGUI_EXTENSION_DIST` naming another build, it stops if that one is old.
 
 The checkout is the argument, else `THREADPLANE_DIR`, else `~/repos/angular-agent-framework`:
 
@@ -85,7 +87,7 @@ older build is refused, with a message that says what it lacks.
 | Page | What it proves |
 |---|---|
 | `acceptance/threadplane-page.ts` | An AG-UI and a LangGraph agent in Angular: each runs, switches threads and runs again, and the worker holds every report, in order, under one agent id. Then the Interrupt template drives both with no request to their endpoints, and an unarmed submit does make one. |
-| `acceptance/threadplane-react-page.ts` | The same template on an AG-UI session under `@threadplane/react`'s `AgentProvider`. |
+| `acceptance/threadplane-react-page.ts` | The same of an AG-UI agent under `@threadplane/react`'s `AgentProvider`: the thread switch, the reports, the template and the unarmed submit. |
 | `acceptance/threadplane-render-page.ts` | The render reports of an A2UI 1.0 surface and a json-render spec, and the UI tab's badges for both. |
 
 ## Tier B: recording from a real agent
