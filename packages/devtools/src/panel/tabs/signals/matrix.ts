@@ -16,8 +16,9 @@ import {
 /**
  * The most columns one block draws. Capped rather than virtualised: `common/virtual-list` is
  * vertical-only, and 500 columns × at most 15 rows is a table the browser lays out without effort.
- * The newest are kept, because a developer watching a session is looking at what just happened —
- * and the tab says, in the block, how many were not drawn.
+ * (15 rows is the longest single vocabulary; a block that mixes versions and adapters can reach 26,
+ * which is still no effort.) The newest are kept, because a developer watching a session is looking
+ * at what just happened — and the tab says, in the block, how many were not drawn.
  */
 export const MAX_COLUMNS = 500;
 
@@ -54,7 +55,14 @@ export interface SignalBlock {
 function rowsOf(columns: readonly SignalColumn[]): string[] {
   const seen = new Set<string>();
   for (const column of columns) for (const name of column.lit) seen.add(name);
-  const order = new Set(columns.flatMap(({ report }) => signalVocabulary(report.v, report.adapter)));
+  // One vocabulary per distinct version and adapter, in the order first met. Nearly every block has
+  // one such pair and up to 500 columns, so the list is not copied for each column.
+  const vocabularies = new Map<string, readonly string[]>();
+  for (const { report } of columns) {
+    const pair = `${String(report.v)} ${report.adapter}`;
+    if (!vocabularies.has(pair)) vocabularies.set(pair, signalVocabulary(report.v, report.adapter));
+  }
+  const order = new Set([...vocabularies.values()].flat());
   return [...order].filter((name) => seen.has(name));
 }
 

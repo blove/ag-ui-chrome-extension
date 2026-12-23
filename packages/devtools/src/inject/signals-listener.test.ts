@@ -183,6 +183,26 @@ describe('installSignalsListener', () => {
     expect(posted).toEqual([]);
   });
 
+  it('cannot be made to post a report whose version changed between two reads', () => {
+    // `isLoading` is a version 1 name only. Read as 1 the report is valid; read again it says 2, and
+    // a version 2 report naming `isLoading` is not. Whichever read the copy keeps, nothing may leave.
+    const { posted, dispatch } = install();
+    let reads = 0;
+    const shifty = { ...REPORT, wrote: ['isLoading'] };
+    dispatch(hook(shifty));
+    expect(posted).toHaveLength(1); // The same report with a steady version is posted.
+    Object.defineProperty(shifty, 'v', {
+      enumerable: true,
+      get(): number {
+        reads += 1;
+        return reads === 1 ? 1 : 2;
+      },
+    });
+    dispatch(hook(shifty));
+    expect(reads).toBeGreaterThan(1);
+    expect(posted).toHaveLength(1);
+  });
+
   it('cannot be made to loop on a `wrote` whose length grows after the check', () => {
     // A Proxy array answers `length` 1 to the validator and a billion to the copy. Copying up to
     // the claimed length would hang the page's own dispatch; the copy stops one past the limit.
