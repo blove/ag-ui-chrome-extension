@@ -22,9 +22,6 @@
  * option. Only the Latin files do, and the range is the packages' own for them. It sends a character
  * they lack to the next font in the stack one glyph at a time, so a message in another script is still
  * readable. The OFL licences are in `public/fonts/`.
- *
- * Archivo 500 is in the design's type scale and no rule asks for it yet. A browser loads a face only
- * when text needs it, so until then it costs package size and nothing else.
  */
 @font-face {
   font-family: Archivo;

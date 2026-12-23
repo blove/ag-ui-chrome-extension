@@ -13,6 +13,10 @@
    * Section 1: from @threadplane/design-tokens.
    * Source files: libs/design-tokens/src/lib/{base,light,dark}.ts
    * Monorepo commit: b6f3ebae8
+   *
+   * No rule uses `--tp-scope`, `--tp-alert`, `--tp-ink` or `--tp-chat-purple`. They stay because this
+   * section mirrors the source's brand values: a re-sync compares like with like, and section 2, which
+   * restates some of them for its own purposes, can be checked against them.
    */
   --tp-canvas: #FFFFFF;
   --tp-surface: #FFFFFF;
