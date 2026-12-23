@@ -38,7 +38,7 @@ describe('Signals tab', () => {
     renderTab(live([]));
     const empty = screen.getByText(SIGNALS_EMPTY_TEXT);
     expect(SIGNALS_EMPTY_TEXT).toBe(
-      'No Threadplane devtools events on this page — the Signals view needs a Threadplane app in development mode, version 0.3.0 or later.',
+      'No Threadplane devtools events on this page. The Signals view needs a Threadplane app in development mode. If yours is, update Threadplane: some versions send no events.',
     );
     expect(FAULT_WORDS.exec(empty.closest('section')?.textContent ?? '')).toBeNull();
   });

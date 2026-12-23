@@ -23,7 +23,7 @@ import { columnLabel, MAX_COLUMNS, signalBlocks, type SignalBlock } from './matr
 
 /** G7, verbatim. Exported so the tests and the visual gate hold the exact wording. */
 export const SIGNALS_EMPTY_TEXT =
-  'No Threadplane devtools events on this page — the Signals view needs a Threadplane app in development mode, version 0.3.0 or later.';
+  'No Threadplane devtools events on this page. The Signals view needs a Threadplane app in development mode. If yours is, update Threadplane: some versions send no events.';
 
 export interface SignalsProps {
   store: PanelStore;

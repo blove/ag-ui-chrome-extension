@@ -12,6 +12,10 @@
 > `inputBlocked`, `clientTools`. LangGraph's names are the same in both versions. Any other version
 > is rejected. The reports reach the extension from Threadplane versions newer than 0.5.0-rc.2,
 > through the session context's `developmentTools`, which replaces the hook G1 describes.
+>
+> G7's text no longer names a version, because no single minimum is true. It now reads: "No
+> Threadplane devtools events on this page. The Signals view needs a Threadplane app in development
+> mode. If yours is, update Threadplane: some versions send no events."
 
 ## 1. What can be observed
 

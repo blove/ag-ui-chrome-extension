@@ -70,9 +70,9 @@ This tool sits where prompts and completions flow, so its posture is not a matte
   survive, which is what a protocol bug report actually needs.
 - **One switch changes what a page does, and it is off.** Developer mode is per origin, off by
   default, and offered only where capture is enabled. With it on, the panel can hand an app built
-  to accept one — a Threadplane development build, 0.3.0 or later — a script for its next agent
-  run: events the app plays through its own code. It is data, never code the extension runs, and
-  on any other app it does nothing.
+  to accept one — a Threadplane development build — a script for its next agent run: events the app
+  plays through its own code. It is data, never code the extension runs, and on any other app it
+  does nothing.
 
 Every claim above is checkable by reading the built `manifest.json`, and the repository's build
 verification asserts them on every commit.
