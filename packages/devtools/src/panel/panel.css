@@ -228,12 +228,6 @@ input[type='checkbox'] {
   background: var(--agui-surface);
 }
 
-.agui-shell button:focus-visible,
-.agui-shell input:focus-visible {
-  outline: 2px solid var(--agui-focus);
-  outline-offset: 2px;
-}
-
 .agui-scope {
   display: flex;
   align-items: center;
@@ -842,11 +836,6 @@ li[data-severity='warning'] .agui-detail__severity {
   cursor: default;
 }
 
-.agui-detail__raw button:focus-visible {
-  outline: 2px solid var(--agui-focus);
-  outline-offset: 2px;
-}
-
 /* --- Timeline waterfall (P3) ---------------------------------------------
  * Bar colours (`--agui-bar-*`) and `--agui-track` are declared once, with the rest of the
  * palette at the top of this file.
@@ -866,11 +855,6 @@ li[data-severity='warning'] .agui-detail__severity {
   font: inherit;
   text-align: left;
   cursor: default;
-}
-
-.agui-waterfall__toggle:focus-visible {
-  outline: 2px solid var(--agui-focus);
-  outline-offset: 2px;
 }
 
 .agui-waterfall__empty {
@@ -963,11 +947,6 @@ li[data-severity='warning'] .agui-detail__severity {
     transparent 2px 5px
   );
   cursor: default;
-}
-
-.agui-waterfall__stall:focus-visible {
-  outline: 2px solid var(--agui-focus);
-  outline-offset: 2px;
 }
 
 .agui-waterfall__duration {
@@ -1066,11 +1045,6 @@ li[data-severity='warning'] .agui-detail__severity {
   background: var(--agui-hover);
 }
 
-.agui-drop__pick:focus-visible {
-  outline: 2px solid var(--agui-focus);
-  outline-offset: 2px;
-}
-
 /*
  * The file input is driven by the button above it, which is a real focusable control with an
  * accessible name — hiding the input keeps Tab order free of a target with no visible focus ring
@@ -1165,11 +1139,6 @@ li[data-severity='warning'] .agui-detail__severity {
 
 .agui-banner__action:hover {
   background: var(--agui-pressed-hover);
-}
-
-.agui-banner__action:focus-visible {
-  outline: 2px solid var(--agui-focus);
-  outline-offset: 2px;
 }
 
 /* --- Session tab ---------------------------------------------------------
@@ -1359,7 +1328,7 @@ li[data-severity='warning'] .agui-detail__severity {
 /* Matches .agui-banner__action, minus its top margin: this one sits inline in a sentence. */
 .agui-app__note-action {
   font: inherit;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border: 1px solid var(--agui-pressed-bg);
   border-radius: 6px;
   background: var(--agui-pressed-bg);
@@ -1711,9 +1680,10 @@ code {
 }
 
 /* A turn read out of the request body, not off the stream. Attribution is the
-   tab's subject, so the two are never drawn alike. */
+   tab's subject, so the two are never drawn alike. The edge is neutral because the
+   kind colours belong to things the stream sent. */
 .agui-msg--input {
-  border-left: 3px solid var(--agui-bar-run);
+  border-left: 3px solid var(--agui-button-border);
 }
 
 .agui-msg__origin {
@@ -1739,7 +1709,7 @@ code {
 
 .agui-msg__locate {
   margin-left: auto;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border: 1px solid var(--agui-button-border);
   border-radius: 6px;
   background: var(--agui-button-bg);
@@ -1786,7 +1756,7 @@ code {
 
 /* M3: reasoning is visually distinct and collapsed by default. */
 .agui-msg[data-kind='reasoning'] {
-  border-left: 3px solid var(--agui-bar-step);
+  border-left: 3px solid var(--agui-bar-message);
   background: var(--agui-surface);
 }
 
@@ -2087,7 +2057,7 @@ code {
 
 .agui-state__locate {
   margin-left: auto;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border: 1px solid var(--agui-button-border);
   border-radius: 6px;
   background: var(--agui-button-bg);
@@ -2839,11 +2809,6 @@ code {
   cursor: pointer;
 }
 
-.agui-ui__link:focus-visible {
-  outline: 2px solid var(--agui-focus);
-  outline-offset: 2px;
-}
-
 .agui-ui__details {
   min-width: 0;
   overflow-y: auto;
@@ -3059,7 +3024,7 @@ code {
 
 .agui-simulate__cancel {
   margin-left: auto;
-  padding: 1px 8px;
+  padding: 2px 8px;
 }
 
 .agui-simulate__arm-history,
