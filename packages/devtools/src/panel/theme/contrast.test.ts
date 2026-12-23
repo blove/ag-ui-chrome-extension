@@ -3,11 +3,19 @@
  *
  * Two things here are easy to get wrong. Most tints are translucent, so a ratio only means something
  * once the tint is composited over what is beneath it. And muted text that passes on white fails on
- * a hovered, selected or tinted row, so the row rules are read from the stylesheet rather than
- * listed: a new tinted rule is checked without anyone remembering to add it.
+ * a hovered, selected or tinted row, so the rules are read from the stylesheet rather than listed.
+ *
+ * What it does not cover, because it reads rules and not the rendered page:
+ * - A new background variable that holds text of several colours. Add it to `TINTS`.
+ * - A rule that sets its own text colour and also holds text of another colour. Add its selector to
+ *   `MIXED_TEXT`.
+ * - Text on a parent's background, where the parent is not one of the tints or plain grounds.
+ * - The cascade. Each rule is measured with the values it states itself.
+ * - The accent as text, until the rules that use it that way have moved to the pressed colours.
  */
 import { describe, expect, test } from 'vitest';
 import {
+  type CssRule,
   type Rgba,
   type Theme,
   readRules,
@@ -33,24 +41,54 @@ const TINTS = [
   'severity-info-bg',
   'danger-bg',
   'warning-bg',
+  'track',
+];
+/** Tracks that hold no text of their own: bars in one, and ticks with their own background in the other. */
+const TEXTLESS = ['.agui-waterfall__track', '.agui-scrub'];
+/** Rules that set a text colour and also hold text of another one. This block holds a muted list. */
+const MIXED_TEXT = ['.agui-drop__partial'];
+
+/** What a `color` or `background` may be besides `var(--agui-...)`. None of these is a new colour. */
+const PLAIN: Record<string, readonly string[]> = {
+  color: ['inherit', 'currentcolor'],
+  background: ['none', 'transparent'],
+  'background-color': ['transparent'],
+  'background-image': ['none'],
+};
+/** The declarations that may paint something else, as `selector { property }`. None is behind text. */
+const PAINT_EXCEPTIONS = [
+  // The hatch on a stall, drawn from the error colour.
+  '.agui-waterfall__stall { background }',
+  // Raw colours the shapes pass replaces with variables. Remove each entry with its colour.
+  '.agui-run-selector__popup { box-shadow }',
+  ".agui-waterfall__bar[data-open='true'] { background-image }",
 ];
 const STATE_TEXT = ['danger', 'warning', 'severity-error', 'severity-warning', 'severity-info'];
 const JSON_TEXT = ['json-key', 'json-string', 'json-number', 'json-keyword'];
 /**
- * Every other colour some rule sets as text, whichever rule it is. The accent is skipped because it
- * marks selection and is not a text colour: the rules that still use it as one are being moved to the
- * pressed colours, and the skip goes when none is left. `bg` is only ever text on a filled mark.
+ * Every colour set as text by a rule with no background of its own, whichever rule it is. A rule that
+ * has one is measured on it instead. The accent is skipped because it is not a text colour: the rules
+ * that still use it as one are being moved to the pressed colours, and the skip goes when none is left.
  */
 const TEXT_IN_USE = new Set(
   panelRules
+    .filter((rule) => backgroundOf(rule) === undefined)
     .map((rule) => aguiName(rule.declarations.get('color')))
-    .filter((name) => name !== undefined && name !== 'accent' && name !== 'bg'),
+    .filter((name) => name !== undefined && name !== 'accent'),
 ) as Set<string>;
 const KINDS = ['bar-run', 'bar-message', 'bar-tool', 'bar-step'];
 
 /** The name in `var(--agui-<name>)`, or undefined for any other value. */
 function aguiName(value: string | undefined): string | undefined {
   return /^var\(--agui-([\w-]+)\)$/.exec(value ?? '')?.[1];
+}
+
+/** The `--agui-*` name a rule paints behind its text, by either property. The later one wins. */
+function backgroundOf(rule: CssRule): string | undefined {
+  const painted = [...rule.declarations].filter(
+    ([property]) => property === 'background' || property === 'background-color',
+  );
+  return aguiName(painted.at(-1)?.[1]);
 }
 
 function over(top: Rgba, ground: Rgba): Rgba {
@@ -97,6 +135,48 @@ test('every --agui colour is a reference to a token', () => {
     expect(colours.length).toBeGreaterThan(0);
     for (const [name, value] of colours) expect(value, name).toMatch(/^var\(--tp-[\w-]+\)$/);
   }
+});
+
+/**
+ * The ratio tests follow `var(--agui-...)` and skip anything else, so a colour written any other way
+ * would go unmeasured. This is what makes skipping safe.
+ */
+test('every rule paints with the --agui names', () => {
+  // Hex, colour functions, and tokens used without going through an `--agui` name.
+  const rawColour = /#[0-9a-f]{3,8}\b|\b(?:rgb|hsl|hwb|lab|lch|oklab|oklch|color|color-mix)a?\(|var\(--tp-/i;
+  const unexpected: string[] = [];
+  const used = new Set<string>();
+  for (const rule of panelRules) {
+    if (rule.selectors.includes(':root')) continue;
+    for (const [property, value] of rule.declarations) {
+      // Redefining a name for one selector is a mapping, like the ones on `:root`.
+      if (property.startsWith('--agui-') && /^var\(--tp-[\w-]+\)$/.test(value)) continue;
+      const plain = PLAIN[property];
+      const allowed =
+        plain === undefined
+          ? !rawColour.test(value)
+          : aguiName(value) !== undefined || plain.includes(value.toLowerCase());
+      if (allowed) continue;
+      const where = `${rule.selectors.join(', ')} { ${property} }`;
+      if (PAINT_EXCEPTIONS.includes(where)) used.add(where);
+      else unexpected.push(`${where}: ${value}`);
+    }
+  }
+  expect(unexpected).toEqual([]);
+  // An exception nothing uses would excuse the next raw colour written there.
+  expect([...used].sort()).toEqual([...PAINT_EXCEPTIONS].sort());
+});
+
+/**
+ * Opacity fades text with everything else in the element, and a ratio taken from `color` misses it.
+ * Contrast does not apply to a disabled control, so those are the only rules that may use it.
+ */
+test('only a disabled control is faded', () => {
+  const faded = panelRules
+    .filter((rule) => rule.declarations.has('opacity'))
+    .flatMap((rule) => rule.selectors)
+    .filter((selector) => !selector.replace(/:not\([^)]*\)/g, '').endsWith(':disabled'));
+  expect(faded).toEqual([]);
 });
 
 describe.each(['light', 'dark'] as const)('%s', (theme) => {
@@ -156,7 +236,7 @@ describe.each(['light', 'dark'] as const)('%s', (theme) => {
       ),
     ]);
     for (const rule of panelRules) {
-      const background = aguiName(rule.declarations.get('background'));
+      const background = backgroundOf(rule);
       const text = aguiName(rule.declarations.get('color'));
       // The accent is skipped here for the reason given at TEXT_IN_USE.
       if (background === undefined || text === undefined || text === 'accent') continue;
@@ -177,12 +257,13 @@ describe.each(['light', 'dark'] as const)('%s', (theme) => {
   test('every hovered, selected or tinted row, for each text colour it can hold', () => {
     const pairs: [string, Rgba, Rgba][] = [];
     for (const rule of panelRules) {
-      const tint = aguiName(rule.declarations.get('background'));
+      const tint = backgroundOf(rule);
       if (tint === undefined || !TINTS.includes(tint)) continue;
-      // A rule with its own text colour is a leaf and is covered above, apart from this one block,
-      // which holds a muted list.
+      // A rule with its own text colour is covered above, unless it holds text of another one too.
       const container = rule.selectors.filter(
-        (selector) => !rule.declarations.has('color') || selector === '.agui-drop__partial',
+        (selector) =>
+          !TEXTLESS.includes(selector) &&
+          (!rule.declarations.has('color') || MIXED_TEXT.includes(selector)),
       );
       const names = ['fg', 'fg-muted', ...STATE_TEXT];
       // Selected rows never hold a JSON tree.

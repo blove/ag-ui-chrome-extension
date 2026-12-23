@@ -31,8 +31,8 @@
   --agui-border: var(--tp-border);
 
   /*
-   * The accent marks selection and nothing else, as a fill: yellow is unreadable as text on a light
-   * ground. A pressed toggle or a primary action takes the pressed pair instead.
+   * The accent marks selection, and is the focus ring in the dark theme. It is never text: yellow is
+   * unreadable on a light ground. A pressed toggle or a primary action takes the pressed pair instead.
    */
   --agui-accent: var(--tp-signal);
   --agui-row-selected: var(--tp-selection);
@@ -1202,10 +1202,10 @@ li[data-severity='warning'] .agui-detail__severity {
 
 /* An absence, drawn as one. The runtime authored no description; that is not the
  * same as a description this panel failed to read, and it must not look like a
- * value. Same rule the Runs table applies to an unmeasurable duration. */
+ * value. Same rule the Runs table applies to an unmeasurable duration. The italic is
+ * the whole mark: fading the muted grey as well takes it below 4.5:1. */
 .agui-session__agent-description[data-known='false'] {
   font-style: italic;
-  opacity: 0.75;
 }
 
 .agui-session__note {
