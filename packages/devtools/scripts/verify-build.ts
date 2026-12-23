@@ -500,6 +500,10 @@ function readFontFaces(cssFile: string): FontFace[] {
  * A font that fails to load does not look broken. The panel falls back to the system stack, so a
  * missing file, a wrong weight or an unlicensed copy all pass a glance and every other gate. Each
  * file is compared with the package's own bytes, because a file name only says what it was called.
+ *
+ * This reads every stylesheet in `dist/`, whether or not `panel.html` links it, so it cannot say that
+ * the panel uses these faces. `pnpm screenshot:panel` proves that, by asking the renderer which font
+ * drew the text.
  */
 function checkFonts(): void {
   const distFiles = listDistFiles();

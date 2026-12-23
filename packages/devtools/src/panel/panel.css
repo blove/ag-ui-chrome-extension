@@ -471,9 +471,11 @@ input[type='checkbox'] {
   border-bottom: 1px solid var(--agui-border);
 }
 
+/* Every tab has the same weight, selected or not, so selecting one never moves its neighbours. */
 .agui-tabs__tab {
   appearance: none;
   font: inherit;
+  font-weight: 500;
   color: var(--agui-fg-muted);
   background: none;
   border: 0;
@@ -1693,7 +1695,8 @@ code {
   font-weight: 600;
 }
 
-.agui-messages__run-id {
+.agui-messages__run-id,
+.agui-messages__thread-id {
   font-family: var(--agui-font-mono);
 }
 
@@ -1988,7 +1991,8 @@ code {
   font-weight: 600;
 }
 
-.agui-state__run-id {
+.agui-state__run-id,
+.agui-state__thread-id {
   font-family: var(--agui-font-mono);
 }
 
@@ -2518,6 +2522,10 @@ code {
   margin: 0 0 4px;
   font-size: 12px;
   font-weight: 600;
+}
+
+.agui-signals__agent-id {
+  font-family: var(--agui-font-mono);
 }
 
 .agui-signals__scroll {

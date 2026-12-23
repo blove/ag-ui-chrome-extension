@@ -137,6 +137,14 @@ describe('State — S1: a scrubber over the timeline, and the frame it selects',
     expect(screen.getByTestId('state-frames-r_state').textContent).toBe('7 frames');
   });
 
+  it('names the thread in the run heading, with the id apart from its label', () => {
+    renderTab(imported('edge'));
+
+    const id = screen.getByText('t_state');
+    expect(id.className).toBe('agui-state__thread-id');
+    expect(id.parentElement?.textContent).toBe('thread t_state');
+  });
+
   it('scopes to the selected run', () => {
     renderTab({ ...imported('edge'), scope: 'r_state' });
 

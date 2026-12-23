@@ -1706,6 +1706,76 @@ async function checkRuns(browser: Browser, origin: string): Promise<void> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Phase 2d′ — a narrow panel                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** DevTools docked to the side of a laptop window. */
+const NARROW_WIDTH = 760;
+
+/**
+ * Nothing the reader needs runs off the right edge of a narrow panel, and the tabs do not move.
+ *
+ * Every other phase opens the panel at 1100px, where the run picker's popup and the last Runs column
+ * have room to spare. Both have run past the edge at this width.
+ */
+async function checkNarrow(browser: Browser, origin: string): Promise<void> {
+  const session = await openPanel(browser, origin, {
+    scheme: 'light',
+    viewport: { width: NARROW_WIDTH, height: 520 },
+  });
+  try {
+    const { page } = session;
+    await importFixture(page, join(fixtureDir, 'runs-edge.agui.jsonl'));
+
+    await page.click('.agui-run-selector__trigger');
+    await page.waitForSelector('.agui-run-option');
+    await expectInside(page, '.agui-run-selector__popup', 1, 'the open run picker');
+    await page.screenshot({ path: join(outDir, 'narrow-run-picker.png') });
+    await page.keyboard.press('Escape');
+
+    await openRuns(page);
+    // The heading and one cell for each of the four runs.
+    await expectInside(page, ".agui-runs [data-column='issues']", 5, 'the Runs table’s Issues column');
+    await page.screenshot({ path: join(outDir, 'narrow-runs.png') });
+
+    const tabs = page.locator('.agui-tabs__tab');
+    const widths = () => tabs.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    const before = await widths();
+    for (let i = 0; i < before.length; i++) {
+      await tabs.nth(i).click();
+      const after = await widths();
+      if (after.join() !== before.join()) {
+        fail(`selecting tab ${String(i + 1)} changed the tab widths from [${before.join(', ')}] to [${after.join(', ')}].`);
+      }
+    }
+
+    if (session.errors.length > 0) fail(`the narrow panel logged errors: ${session.errors.join(' | ')}`);
+  } finally {
+    await session.close();
+  }
+}
+
+/** Every match is laid out between the viewport's left and right edges, and there are `count` of them. */
+async function expectInside(page: Page, selector: string, count: number, what: string): Promise<void> {
+  const boxes = await page.$$eval(selector, (els) =>
+    els.map((el) => {
+      const { left, right } = el.getBoundingClientRect();
+      return { left, right, viewport: document.documentElement.clientWidth };
+    }),
+  );
+  if (boxes.length !== count) {
+    fail(`${what}: found ${String(boxes.length)} of ${selector}, expected ${String(count)}.`);
+  }
+  const outside = boxes.find(({ left, right, viewport }) => left < 0 || right > viewport);
+  if (outside !== undefined) {
+    fail(
+      `${what} spans x=${String(Math.round(outside.left))} to ${String(Math.round(outside.right))} in a ` +
+        `${String(outside.viewport)}px panel, so part of it is out of sight.`,
+    );
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /* Phase 2f — Signals (§14.3, design G6, G7)                                   */
 /* -------------------------------------------------------------------------- */
 
@@ -2644,6 +2714,7 @@ async function main(): Promise<void> {
     if (failures.length === 0) await checkMessages(browser, server.origin);
     if (failures.length === 0) await checkState(browser, server.origin);
     if (failures.length === 0) await checkRuns(browser, server.origin);
+    if (failures.length === 0) await checkNarrow(browser, server.origin);
     if (failures.length === 0) await checkLangGraph(browser, server.origin);
     if (failures.length === 0) await checkSignals(browser, server.origin);
     if (failures.length === 0) await checkUi(browser, server.origin);
@@ -2732,6 +2803,10 @@ async function main(): Promise<void> {
   console.log(
     `  redacted: every row marked, no run gains an issue, every measurement survives — ` +
       `${outDir}/runs-redacted.png`,
+  );
+  console.log(
+    `at ${String(NARROW_WIDTH)}px the run picker and the Issues column stay in view, and no tab changes width — ` +
+      `${outDir}/narrow-run-picker.png, ${outDir}/narrow-runs.png`,
   );
   console.log('a LangGraph Platform capture reads as one (L11, L14, L15):');
   console.log(
