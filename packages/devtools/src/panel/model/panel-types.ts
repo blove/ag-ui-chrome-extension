@@ -10,6 +10,7 @@ import type { Run, Issue, CaptureRecord } from '../../core/model/types';
 import type { JsonlHeader } from '../../core/jsonl/codec';
 import type { Ack } from '../../core/simulate/commands';
 import type { RegistrationState, RenderReports, RequestLine, SignalReports, SimDispatch } from '../../sw/protocol';
+import type { TabId } from '../tabs/registry';
 
 /** Where the panel's data came from. Drives empty states and which controls are live. */
 export type PanelSource =
@@ -66,7 +67,8 @@ export interface BinaryTransport {
   bytes: number;
 }
 
-export type TabId = 'timeline' | 'runs' | 'state' | 'messages' | 'ui' | 'signals' | 'simulate' | 'session';
+/** Derived from the tab registry. A type-only import: the registry reaches the store at run time. */
+export type { TabId };
 
 /** `null` means "all runs". */
 export type RunScope = string | null;
