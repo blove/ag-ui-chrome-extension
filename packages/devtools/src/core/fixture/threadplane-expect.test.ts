@@ -1,161 +1,147 @@
+import { MockAgentTransport, createSession, type StreamEvent } from '@threadplane/langgraph';
+import ts from 'typescript';
 import { describe, expect, test } from 'vitest';
 import lgReasoningJsonl from '../../test/fixtures/lg-reasoning.agui.jsonl?raw';
 import lgReasoningCanonical from '../../test/fixtures/lg-reasoning.canonical.txt?raw';
 import lgSubgraphJsonl from '../../test/fixtures/lg-subgraph.agui.jsonl?raw';
-import { aiChunk, type LangGraphTestFrame } from '../../test/langgraph-capture';
-import { expectationsFor } from './threadplane-expect';
-import { frameOf, type ThreadplaneFrame } from './threadplane-normalizer';
+import { aiChunk } from '../../test/langgraph-capture';
+import { decodeJsonl } from '../jsonl/codec';
+import { expectationsFor, type ThreadplaneExpectations } from './threadplane-expect';
+import { TO_STREAM_EVENT_SOURCE, frameOf, type ThreadplaneFrame } from './threadplane-normalizer';
 
 /*
- * Every expectation below was also observed by replaying the same frames through
- * @threadplane/langgraph 0.2.0 itself (MockAgentTransport + toStreamEvent, a fresh agent,
- * `submit({ state })`), so these tests pin Threadplane's behaviour, not a guess at it. Task 5
- * re-runs generated specs inside Threadplane for the end-to-end proof.
+ * Each case states what the export asserts, then replays the same frames through the published
+ * `@threadplane/langgraph` and holds the assertion against what its session really shows.
  */
 
+const toStreamEvent = new Function(
+  `${ts.transpileModule(TO_STREAM_EVENT_SOURCE, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText}\nreturn toStreamEvent;`,
+)() as (frame: ThreadplaneFrame) => StreamEvent;
+
+async function shownBy(frames: readonly ThreadplaneFrame[]) {
+  const transport = new MockAgentTransport();
+  const session = createSession({ assistantId: 'agent', transport });
+  try {
+    const submitted = session.submit(null);
+    await transport.emit(frames.map(toStreamEvent));
+    await transport.close();
+    const outcome = await submitted;
+    return { outcome, ...session.getSnapshot() };
+  } finally {
+    await session.dispose();
+  }
+}
+
+async function expectShown(frames: readonly ThreadplaneFrame[], expected: ThreadplaneExpectations): Promise<void> {
+  expect(expectationsFor(frames)).toEqual(expected);
+  const shown = await shownBy(frames);
+  if (expected.outcome !== undefined) expect(shown.outcome).toBe(expected.outcome);
+  if (expected.outcome === 'paused') expect(shown.interrupts).not.toHaveLength(0);
+  if (expected.answer !== undefined) {
+    expect(shown.messages.find((message) => message.id === expected.answer?.id)?.content).toBe(expected.answer.text);
+  }
+  if (expected.toolCallNames !== undefined) {
+    expect(shown.toolCalls.map((call) => call.name)).toEqual(expect.arrayContaining([...expected.toolCallNames]));
+  }
+}
+
 const human = { type: 'human', id: 'h1', content: 'hi' };
-const submitted = { state: { messages: [{ type: 'human', content: 'hi' }] } };
+const ai = (id: string, content: unknown, extra: Record<string, unknown> = {}) => ({ type: 'ai', id, content, ...extra });
+const values = (data: unknown, event = 'values'): ThreadplaneFrame => ({ event, data });
+const tool = (name: string, id: string, args: unknown = {}) => ({ name, id, args });
+const question = [{ value: 'approve?', id: 'i1' }];
+const boom = { error: 'ValueError', message: 'boom' };
 
-function values(data: Record<string, unknown>, event = 'values'): LangGraphTestFrame {
-  return { event, data };
-}
-
-function capturedFrames(jsonl: string): { input: unknown; frames: ThreadplaneFrame[] } {
-  const lines = jsonl.split('\n').filter((line) => line.trim() !== '').map((line) => JSON.parse(line) as Record<string, unknown>);
-  const request = lines.find((line) => line['kind'] === 'request') as { input: { input: unknown } };
-  const frames = lines
-    .filter((line) => line['kind'] === 'event')
-    .map((line) => frameOf(line as { sseEvent?: string; event: unknown }));
-  return { input: request.input.input, frames };
-}
-
-describe('expectationsFor (T4)', () => {
-  test('a run that ends on a final root values is idle, not interrupted, with its answer', () => {
-    const frames = [
-      { event: 'metadata', data: { run_id: 'r1' } },
-      values({ messages: [human] }),
-      aiChunk('a1', 'Hel'),
-      aiChunk('a1', 'lo'),
-      values({ messages: [human, { type: 'ai', id: 'a1', content: 'Hello' }] }),
-    ];
-    expect(expectationsFor(frames, submitted)).toEqual({ status: 'idle', interrupted: false, lastAssistantText: 'Hello' });
-  });
-
-  test('a stream cut off after chunks, with no root values after them, is an error', () => {
-    const frames = [values({ messages: [human] }), aiChunk('a1', 'Hel')];
-    expect(expectationsFor(frames, submitted)).toEqual({ status: 'error', interrupted: false, lastAssistantText: 'Hel' });
-  });
-
-  test('a root values carrying __interrupt__ pauses: idle and interrupted', () => {
-    const frames = [
-      values({ messages: [human] }),
-      aiChunk('a1', 'Ok'),
-      values({ messages: [human, { type: 'ai', id: 'a1', content: 'Ok' }], __interrupt__: [{ value: 'approve?', id: 'i1' }] }),
-    ];
-    expect(expectationsFor(frames, submitted)).toEqual({ status: 'idle', interrupted: true, lastAssistantText: 'Ok' });
-  });
-
-  test('a root error frame is an error, and no assistant text is claimed when there is none', () => {
-    const frames = [values({ messages: [human] }), { event: 'error', data: { error: 'ValueError', message: 'boom' } }];
-    expect(expectationsFor(frames, submitted)).toEqual({ status: 'error', interrupted: false });
-  });
-
-  test('tool calls come from the final type-ai message, in order', () => {
-    const call = (name: string, id: string) => ({ name, id, args: {} });
-    const asking = { type: 'ai', id: 'a1', content: '', tool_calls: [call('lookup', 'c1'), call('fetch', 'c2')] };
-    const frames = [
-      aiChunk('a1', '', { tool_call_chunks: [{ name: 'lookup', id: 'c1', args: '{}', index: 0 }] }),
-      values({ messages: [human, asking] }),
-      values({ messages: [human, asking, { type: 'tool', id: 't1', tool_call_id: 'c1', content: 'r' }] }),
-      aiChunk('a2', 'Done'),
-      values({ messages: [human, asking, { type: 'tool', id: 't1', tool_call_id: 'c1', content: 'r' }, { type: 'ai', id: 'a2', content: 'Done' }] }),
-    ];
-    expect(expectationsFor(frames, submitted)).toEqual({
-      status: 'idle',
-      interrupted: false,
-      lastAssistantText: 'Done',
-      toolCallNames: ['lookup', 'fetch'],
-    });
-  });
-
-  test('streamed tool_call_chunks alone show no tool calls: Threadplane reads only tool_calls on type ai', () => {
-    const frames = [
-      aiChunk('m2', [], { tool_call_chunks: [{ index: 0, id: 'call_1', name: 'get_weather', args: '{}' }] }),
-      values({ messages: [human, { type: 'ai', id: 'm1', content: 'Sunny.' }] }),
-    ];
-    expect(expectationsFor(frames, submitted).toolCallNames).toBeUndefined();
-  });
-
-  test('subgraph messages and values change neither status nor text', () => {
-    const root = [aiChunk('a1', 'Root answer'), values({ messages: [human, { type: 'ai', id: 'a1', content: 'Root answer' }] })];
-    const withSubgraph = [
+const CASES: Record<string, [ThreadplaneFrame[], ThreadplaneExpectations]> = {
+  'a run that ends on its final state succeeds, with its answer': [
+    [values({ messages: [human] }), aiChunk('a1', 'Hel'), aiChunk('a1', 'lo'), values({ messages: [human, ai('a1', 'Hello')] })],
+    { outcome: 'success', answer: { id: 'a1', text: 'Hello' } },
+  ],
+  'a stream cut off in the middle of an answer is interrupted, with what had arrived': [
+    [values({ messages: [human] }), aiChunk('a1', 'Hel'), aiChunk('a1', 'l')],
+    { outcome: 'interrupted', answer: { id: 'a1', text: 'Hell' } },
+  ],
+  'a stream with no state at all is interrupted': [[{ event: 'metadata', data: { run_id: 'r1' } }], { outcome: 'interrupted' }],
+  'a state that carries an interrupt pauses the run': [
+    [values({ messages: [human] }), values({ messages: [human, ai('a1', 'Ok')], __interrupt__: question })],
+    { outcome: 'paused', answer: { id: 'a1', text: 'Ok' } },
+  ],
+  'an update that carries an interrupt pauses it too': [
+    [aiChunk('a1', 'Ok'), values({ __interrupt__: question }, 'updates')],
+    { outcome: 'paused' },
+  ],
+  'an empty interrupt list is a static breakpoint': [[values({ messages: [human], __interrupt__: [] })], { outcome: 'paused' }],
+  'an error frame fails the run, whatever came before it': [
+    [values({ messages: [human, ai('a1', 'x')] }), { event: 'error', data: boom }],
+    { outcome: 'error' },
+  ],
+  'an error inside a child graph does not': [
+    [values({ messages: [human, ai('a1', 'x')] }), { event: 'error|sub:1', data: boom }],
+    { outcome: 'success', answer: { id: 'a1', text: 'x' } },
+  ],
+  'child graph messages and state are not the root run’s': [
+    [
       { ...aiChunk('s1', 'Sub text'), event: 'messages|research:t1' },
-      values({ notes: 'x' }, 'values|research:t1'),
-      ...root,
+      values({ messages: [human, ai('a1', 'Root answer')] }),
       { ...aiChunk('s2', 'Later sub text'), event: 'messages|research:t1' },
-      values({ __interrupt__: [{ value: 'child' }] }, 'values|research:t1'),
-    ];
-    expect(expectationsFor(withSubgraph, submitted)).toEqual(expectationsFor(root, submitted));
-    expect(expectationsFor(withSubgraph, submitted)).toEqual({ status: 'idle', interrupted: false, lastAssistantText: 'Root answer' });
+      values({ __interrupt__: question }, 'values|research:t1'),
+    ],
+    { outcome: 'success', answer: { id: 'a1', text: 'Root answer' } },
+  ],
+  'tool calls come from the final state': [
+    [
+      values({
+        messages: [
+          human,
+          ai('a1', '', { tool_calls: [tool('lookup', 'c1'), tool('fetch', 'c2')] }),
+          { type: 'tool', id: 't1', tool_call_id: 'c1', content: 'r' },
+          ai('a2', 'Done'),
+        ],
+      }),
+    ],
+    { outcome: 'success', answer: { id: 'a2', text: 'Done' }, toolCallNames: ['lookup', 'fetch'] },
+  ],
+  'state keys named like event fields do not change the event': [
+    [values({ type: 'other', namespace: ['x'], messages: [human, ai('a1', 'x')] })],
+    { outcome: 'success', answer: { id: 'a1', text: 'x' } },
+  ],
+  'an answer in content blocks is their text': [
+    [values({ messages: [ai('a1', [{ type: 'reasoning', text: 'hm' }, { type: 'text', text: 'Hel' }, { type: 'text', text: 'lo' }])] })],
+    { outcome: 'success', answer: { id: 'a1', text: 'Hello' } },
+  ],
+};
+
+describe('expectationsFor (T4), held against a real Threadplane session', () => {
+  test.each(Object.entries(CASES))('%s', (_name, [frames, expected]) => expectShown(frames, expected));
+
+  test.each([
+    ['a late chunk of a message the state already holds', [values({ messages: [human, ai('a1', 'x')] }), aiChunk('a1', 'y')]],
+    ['two messages streaming after the last state', [values({ messages: [human] }), aiChunk('a1', 'x'), aiChunk('a2', 'y')]],
+    ['a tool call whose arguments changed between states', [
+      values({ messages: [ai('a1', '', { tool_calls: [tool('f', 'c1', { a: 1 })] })] }),
+      values({ messages: [ai('a1', '', { tool_calls: [tool('f', 'c1', { a: 2 })] })] }),
+    ]],
+    ['a state that is not an object', [values(null)]],
+    ['a stream mode it does not follow', [{ event: 'checkpoints', data: { values: { messages: [human] } } }]],
+  ] as [string, ThreadplaneFrame[]][])('asserts nothing about %s', (_name, frames) => {
+    expect(expectationsFor(frames)).toEqual({});
   });
 
-  test('a subgraph values after the last chunk is not the end of the run', () => {
-    const frames = [aiChunk('a1', 'x'), values({ notes: 'x' }, 'values|sub:1')];
-    expect(expectationsFor(frames, submitted).status).toBe('error');
+  test('asserts no answer it cannot name or read', () => {
+    expect(expectationsFor([values({ messages: [{ type: 'ai', content: 'no id' }] })])).toEqual({ outcome: 'success' });
+    expect(expectationsFor([values({ messages: [ai('a1', [{ type: 'hologram' }])] })])).toEqual({ outcome: 'success' });
+    expect(expectationsFor([values({ messages: [null, 'x', 3] })])).toEqual({ outcome: 'success' });
   });
 
-  test('a namespaced error still fails the run: Threadplane does not filter error events by namespace', () => {
-    const frames = [
-      aiChunk('a1', 'x'),
-      values({ messages: [human, { type: 'ai', id: 'a1', content: 'x' }] }),
-      { event: 'error|sub:1', data: { message: 'boom' } },
-    ];
-    expect(expectationsFor(frames, submitted).status).toBe('error');
-  });
-
-  test('no status is claimed when an interruption is left showing as running', () => {
-    // An `updates` __interrupt__ sets interrupt() without ending the attempt, so the cut-off
-    // close is an interruption Threadplane stays silent about: status() stays running.
-    const frames = [aiChunk('a1', 'Ok'), values({ __interrupt__: [{ value: 'q', id: 'i1' }] }, 'updates')];
-    expect(expectationsFor(frames, submitted)).toEqual({ interrupted: true, lastAssistantText: 'Ok' });
-  });
-
-  test('a submitted message with no type counts as an assistant message, as Threadplane shows it', () => {
-    const frames = [{ event: 'error', data: { message: 'boom' } }];
-    expect(expectationsFor(frames, { state: { messages: [{ role: 'user', content: 'hi' }] } }).lastAssistantText).toBe('hi');
-    expect(expectationsFor(frames, { resume: 'yes' }).lastAssistantText).toBeUndefined();
-  });
-
-  test('chunks under changing ids merge into one message, as the bridge merges them', () => {
-    const frames = [
-      aiChunk('e1', 'Hel'),
-      aiChunk('e2', 'lo'),
-      aiChunk('e3', ' world'),
-      values({ messages: [human, { type: 'ai', id: 'final', content: 'Hello world' }] }),
-    ];
-    expect(expectationsFor(frames, submitted)).toEqual({ status: 'idle', interrupted: false, lastAssistantText: 'Hello world' });
-  });
-
-  test('a state key named type re-types the event (the toStreamEvent spread quirk), so it is no terminal values', () => {
-    const frames = [values({ type: 'other', messages: [human, { type: 'ai', id: 'a', content: 'x' }] })];
-    expect(expectationsFor(frames, submitted)).toEqual({ status: 'error', interrupted: false });
-  });
-
-  test('an unparseable replay yields no expectations rather than wrong ones', () => {
-    expect(expectationsFor([values({ messages: [null] })], submitted)).toEqual({});
-  });
-
-  test('lg-reasoning: idle, with the canonical answer as the last assistant text', () => {
-    const { input, frames } = capturedFrames(lgReasoningJsonl);
-    expect(expectationsFor(frames, { state: input })).toEqual({
-      status: 'idle',
-      interrupted: false,
-      lastAssistantText: lgReasoningCanonical,
-    });
-  });
-
-  test('lg-subgraph: idle, with the root answer', () => {
-    const { input, frames } = capturedFrames(lgSubgraphJsonl);
-    expect(expectationsFor(frames, { state: input })).toEqual({ status: 'idle', interrupted: false, lastAssistantText: 'Answer' });
+  test.each([
+    ['lg-reasoning', lgReasoningJsonl, lgReasoningCanonical],
+    // Its final state holds no messages, so no state confirms the answer it streamed.
+    ['lg-subgraph', lgSubgraphJsonl, undefined],
+  ])('the recorded %s run succeeds', async (_name, jsonl, answer) => {
+    const frames = decodeJsonl(jsonl).lines.flatMap((line) => (line.kind === 'event' ? [frameOf(line)] : []));
+    const expected = expectationsFor(frames);
+    expect(expected.outcome).toBe('success');
+    expect(expected.answer?.text).toBe(answer);
+    await expectShown(frames, expected);
   });
 });

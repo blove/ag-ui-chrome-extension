@@ -2,14 +2,15 @@ import type { JsonlHeader, JsonlLine, JsonlRequest } from '../jsonl/codec';
 import { dialectsOfLines } from '../normalizer/dialect';
 import { commentSafe } from './comment-safe';
 import { redactionNote } from './redaction-note';
-import { expectationsFor, type ThreadplaneExpectations, type ThreadplaneSubmission } from './threadplane-expect';
+import { expectationsFor, type ThreadplaneExpectations } from './threadplane-expect';
 import { frameOf, TO_STREAM_EVENT_SOURCE, type ThreadplaneFrame } from './threadplane-normalizer';
+
+/** The first release whose sessions run without a framework (`createSession`). */
+const THREADPLANE_FLOOR = '0.4';
 
 export interface ThreadplaneSpecOptions {
   /** The spec's own filename, stamped into its header so it can be traced back to the capture. */
   readonly filename: string;
-  /** Where the spec imports Threadplane from. `@threadplane/langgraph` unless the spec runs inside Threadplane's own tree (T7). */
-  readonly importFrom?: string;
 }
 
 /** One LangGraph connection of the export, as its replay needs it. */
@@ -17,19 +18,6 @@ interface Connection {
   readonly connId: string;
   readonly request: JsonlRequest | undefined;
   readonly frames: ThreadplaneFrame[];
-}
-
-/**
- * How a replay submits, decided from the captured request body (T3), with the TypeScript that
- * does it. The expression reads the emitted `request_N` constant, so the spec shows where the
- * submitted value came from.
- */
-interface Submission {
-  readonly forExpectations: ThreadplaneSubmission;
-  readonly call: string;
-  /** Set when the transport's payload is the submitted state, which the spec then asserts. */
-  readonly payload?: string;
-  readonly readsRequest: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -59,34 +47,6 @@ function langGraphConnections(lines: readonly JsonlLine[]): Connection[] {
   return [...byId].map(([connId, connection]) => ({ connId, ...connection }));
 }
 
-/**
- * T3. A `command.resume` is a resume, an `input` object is state, and anything else — a join
- * stream's GET has no body at all — submits `{}`, which is also what Threadplane sends for it.
- * The resume check comes first because a resume body carries `input: null` beside its command.
- */
-function submissionOf(body: unknown, name: string): Submission {
-  if (isRecord(body)) {
-    const command = body['command'];
-    if (isRecord(command) && 'resume' in command) {
-      return {
-        forExpectations: { resume: command['resume'] },
-        call: `agent.submit({ resume: ${name}.command.resume })`,
-        readsRequest: true,
-      };
-    }
-    const input = body['input'];
-    if (isRecord(input)) {
-      return {
-        forExpectations: { state: input },
-        call: `agent.submit({ state: ${name}.input })`,
-        payload: `${name}.input`,
-        readsRequest: true,
-      };
-    }
-  }
-  return { forExpectations: {}, call: 'agent.submit({})', readsRequest: false };
-}
-
 /** The run a connection streamed: its `metadata` frame's `run_id`, else the run in a join URL. */
 function runIdOf(connection: Connection): string {
   for (const frame of connection.frames) {
@@ -97,33 +57,37 @@ function runIdOf(connection: Connection): string {
   return /\/runs\/([^/]+)\/(?:stream|join)/.exec(connection.request?.url ?? '')?.[1] ?? 'unknown';
 }
 
-/**
- * The generated assertions (T4): exactly what `expectationsFor` derived, and nothing for an
- * absent field — an absent expectation means "no assertion", never "assert it is absent".
- */
-function assertionsOf(expected: ThreadplaneExpectations): string[] {
+/** The generated assertions (T4): what `expectationsFor` read, and nothing for an absent field. */
+function assertionsOf({ outcome, answer, toolCallNames }: ThreadplaneExpectations): string[] {
   const out: string[] = [];
-  if (expected.status !== undefined) out.push(`expect(agent.status()).toBe(${JSON.stringify(expected.status)});`);
-  if (expected.interrupted === true) out.push('expect(agent.interrupt()).toBeDefined();');
-  else if (expected.interrupted === false) out.push('expect(agent.interrupt()).toBeFalsy();');
-  if (expected.lastAssistantText !== undefined) {
-    out.push(`expect(lastAssistantText(agent)).toBe(${JSON.stringify(expected.lastAssistantText)});`);
+  if (outcome !== undefined) out.push(`expect(outcome).toBe(${JSON.stringify(outcome)});`);
+  if (outcome === 'paused') out.push('expect(snapshot.interrupts).not.toHaveLength(0);');
+  if (answer !== undefined) {
+    out.push(
+      `expect(snapshot.messages.find((message) => message.id === ${JSON.stringify(answer.id)})?.content).toBe(${JSON.stringify(answer.text)});`,
+    );
   }
-  if (expected.toolCallNames !== undefined) {
-    out.push(`expect(agent.toolCalls().map((call) => call.name)).toEqual(${JSON.stringify(expected.toolCallNames)});`);
+  if (toolCallNames !== undefined) {
+    out.push(`expect(snapshot.toolCalls.map((call) => call.name)).toEqual(expect.arrayContaining(${JSON.stringify(toolCallNames)}));`);
   }
-  return out;
+  // A capture that states none of them still has to replay without throwing.
+  return out.length > 0 ? out : ['expect(outcome).toBeDefined();'];
 }
 
-const LAST_ASSISTANT_TEXT_SOURCE = `/**
- * The text of the last assistant message, read from the neutral \`Message\` Threadplane exposes:
- * the LangGraph adapter flattens content to a string, and a block list is joined by its text blocks.
- */
-function lastAssistantText(agent: ReturnType<typeof injectAgent>): string | undefined {
-  const last = agent.messages().filter((message) => message.role === 'assistant').at(-1);
-  if (last === undefined) return undefined;
-  if (typeof last.content === 'string') return last.content;
-  return last.content.map((block) => (block.type === 'text' ? block.text : '')).join('');
+const REPLAY_SOURCE = `/** Plays one captured connection through a real LangGraph session, and reads what it shows. */
+async function replay(assistantId: string, frames: CapturedFrame[]) {
+  const transport = new MockAgentTransport();
+  const session = createSession({ assistantId, transport });
+  try {
+    // \`null\` adds no user message: the captured frames already carry the conversation.
+    const submitted = session.submit(null);
+    await transport.emit(frames.map(toStreamEvent));
+    await transport.close();
+    const outcome = await submitted;
+    return { outcome, snapshot: session.getSnapshot() };
+  } finally {
+    await session.dispose();
+  }
 }
 `;
 
@@ -147,11 +111,12 @@ function indent(text: string, by: string): string {
 }
 
 /**
- * A ready-to-run `@threadplane/langgraph` spec replaying every LangGraph connection of an export
- * through `MockAgentTransport` (T1–T5), or `null` when the export holds none.
+ * A ready-to-run spec that replays every LangGraph connection of an export through a
+ * `@threadplane/langgraph` session on `MockAgentTransport` (T1–T5), or `null` when the export
+ * holds none. The session needs no framework, so the spec runs in an Angular or a React app.
  *
- * `lines` are the export's lines — already redacted per the chosen groups — so the spec's frames,
- * request and assertions all come from the same redacted values and the spec still passes (T5).
+ * `lines` are the export's lines — already redacted per the chosen groups — so the spec's frames
+ * and assertions come from the same redacted values and the spec still passes (T5).
  * The output is a pure function of its inputs: the same export always yields the same text.
  */
 export function toThreadplaneSpec(lines: readonly JsonlLine[], options: ThreadplaneSpecOptions): string | null {
@@ -161,49 +126,26 @@ export function toThreadplaneSpec(lines: readonly JsonlLine[], options: Threadpl
 
   const constants: string[] = [];
   const cases: string[] = [];
-  let assertsText = false;
 
   connections.forEach((connection, i) => {
-    const n = i + 1;
-    const requestName = `request_${String(n)}`;
-    const framesName = `frames_${String(n)}`;
+    const framesName = `frames_${String(i + 1)}`;
     const body = connection.request?.input;
-    const submission = submissionOf(body, requestName);
-    const expected = expectationsFor(connection.frames, submission.forExpectations);
-    if (expected.lastAssistantText !== undefined) assertsText = true;
-
-    const assistantId = isRecord(body) && typeof body['assistant_id'] === 'string' ? `${requestName}.assistant_id` : "'agent'";
-    const emitsRequest = submission.readsRequest || assistantId !== "'agent'";
+    const assistantId = isRecord(body) && typeof body['assistant_id'] === 'string' ? body['assistant_id'] : 'agent';
     const origin = connection.request === undefined ? 'no request line was captured' : commentSafe(`${connection.request.method} ${connection.request.url}`);
 
     constants.push(`// Connection ${commentSafe(connection.connId)}: ${origin}.`);
-    if (emitsRequest) constants.push(`const ${requestName} = ${JSON.stringify(body, null, 2)};`);
-    else if (connection.request !== undefined) constants.push('// The captured request carries no input or resume, so the replay submits {}.');
     constants.push(`const ${framesName}: CapturedFrame[] = ${framesLiteral(connection.frames)};`);
     constants.push('');
 
-    const statements = [
-      'const transport = new MockAgentTransport();',
-      'TestBed.configureTestingModule({',
-      `  providers: [provideAgent({ apiUrl: '', assistantId: ${assistantId}, transport, throttle: false })],`,
-      '});',
-      'const agent = TestBed.runInInjectionContext(() => injectAgent());',
-      '',
-      `const submitted = ${submission.call};`,
-      `await transport.emit(${framesName}.map(toStreamEvent));`,
-      'await transport.close();',
-      'await submitted.catch(() => undefined);',
-      '',
-      ...(submission.payload === undefined ? [] : [`expect(transport.streams[0]?.payload).toEqual(${submission.payload});`]),
-      ...assertionsOf(expected),
-    ];
+    const asserted = assertionsOf(expectationsFor(connection.frames));
+    const read = asserted.some((line) => line.includes('snapshot.')) ? 'outcome, snapshot' : 'outcome';
+    const statements = [`const { ${read} } = await replay(${JSON.stringify(assistantId)}, ${framesName});`, '', ...asserted];
     cases.push(
       `  it(${JSON.stringify(`replays connection ${connection.connId} (run ${runIdOf(connection)})`)}, async () => {\n` +
         `${indent(statements.join('\n'), '    ')}\n  });`,
     );
   });
 
-  const importFrom = options.importFrom ?? '@threadplane/langgraph';
   return `/**
  * Threadplane replay test, generated by AG-UI DevTools from a LangGraph Platform capture.
  *
@@ -213,22 +155,21 @@ export function toThreadplaneSpec(lines: readonly JsonlLine[], options: Threadpl
  *
  * ${commentSafe(redactionNote(header))}
  *
- * Each \`it\` replays one captured connection, frame for frame, through @threadplane/langgraph's
- * MockAgentTransport. These assertions are what the capture shows — change them to the behaviour
- * you want, and the test fails until it's fixed.
+ * Runs with Vitest in any app that has @threadplane/langgraph ${THREADPLANE_FLOOR} or later, Angular or React.
+ * Each \`it\` replays one captured connection, frame for frame, through a real session. These
+ * assertions are what the capture shows — change them to the behaviour you want, and the test
+ * fails until it's fixed.
  */
-import { afterEach, describe, expect, it } from 'vitest';
-import { TestBed } from '@angular/core/testing';
-import { MockAgentTransport, injectAgent, provideAgent, type StreamEvent } from '${importFrom}';
+import { describe, expect, it } from 'vitest';
+import { MockAgentTransport, createSession, type StreamEvent } from '@threadplane/langgraph';
 
-${TO_STREAM_EVENT_SOURCE}
 /** One captured SSE frame: its \`event:\` name and parsed payload, exactly as recorded. */
 type CapturedFrame = { event: string; data: unknown };
 
-${assertsText ? `${LAST_ASSISTANT_TEXT_SOURCE}\n` : ''}${constants.join('\n')}
+${TO_STREAM_EVENT_SOURCE}
+${REPLAY_SOURCE}
+${constants.join('\n')}
 describe(${JSON.stringify(`AG-UI DevTools capture replay: ${options.filename}`)}, () => {
-  afterEach(() => TestBed.resetTestingModule());
-
 ${cases.join('\n\n')}
 });
 `;
