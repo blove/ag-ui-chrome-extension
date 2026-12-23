@@ -2,12 +2,30 @@
  * Styling for the marketing surround only. The panel inside the iframe brings its own CSS and
  * must not be touched from here — the whole point is that the panel pixels are the real build.
  *
- * Colours are the panel's palette tokens, restated because this document is not the panel and
+ * The ground is the `--tp-scope` navy, restated because this document is not the panel and
  * inherits nothing from it.
  */
+
+/*
+ * The panel's own typeface, from the installed `@fontsource/archivo` package, which
+ * `listing-assets.mts` mounts at /archivo/. Nothing here fetches a font from the network, and the
+ * captions no longer depend on which fonts the generating machine has. `openPanel` loads every face
+ * before the shot and throws if one is missing, so a wrong path fails the run.
+ */
+@font-face {
+  font-family: Archivo;
+  font-weight: 400;
+  src: url('/archivo/archivo-latin-400-normal.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: Archivo;
+  font-weight: 600;
+  src: url('/archivo/archivo-latin-600-normal.woff2') format('woff2');
+}
+
 :root {
-  --accent: #1a73e8;
-  --accent-deep: #0b3d91;
+  --ground: #15253e;
   --ink: #ffffff;
   --ink-muted: rgba(255, 255, 255, 0.72);
 }
@@ -16,16 +34,8 @@
 
 body {
   margin: 0;
-  /*
-   * 'Inter' is NOT bundled — nothing here may fetch a font, so the caption falls through to
-   * whatever the generating machine has. On a developer Mac that is `-apple-system`, on Linux CI
-   * something else again. The committed PNGs are therefore reproducible on one machine, not
-   * across machines: expect the caption glyphs (never the panel, which ships its own stack) to
-   * shift if these are ever regenerated somewhere new. Pinning this would mean embedding a
-   * webfont as a data URI in this file.
-   */
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  background: linear-gradient(160deg, var(--accent) 0%, var(--accent-deep) 100%);
+  font-family: Archivo, system-ui, sans-serif;
+  background: var(--ground);
   color: var(--ink);
   -webkit-font-smoothing: antialiased;
 }
@@ -52,7 +62,7 @@ body {
 .frame__headline {
   margin: 0;
   font-size: 38px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.02em;
   line-height: 1.15;
 }
@@ -60,7 +70,7 @@ body {
 .frame__sub {
   margin: 10px 0 0;
   font-size: 17px;
-  font-weight: 450;
+  font-weight: 400;
   color: var(--ink-muted);
 }
 

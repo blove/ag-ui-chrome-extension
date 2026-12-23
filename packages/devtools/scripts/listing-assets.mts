@@ -47,6 +47,7 @@
  * Run: `pnpm build && pnpm listing:assets`
  */
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Browser, FrameLocator } from 'playwright';
@@ -64,6 +65,10 @@ const distDir = process.env.PANEL_DIST ?? join(packageRoot, 'dist');
 const listingDir = join(packageRoot, 'listing');
 const outDir = process.env.LISTING_OUT ?? join(listingDir, 'out');
 const fixturesDir = join(listingDir, 'fixtures');
+/** The captions' typeface, read from the installed package. `frame.css` loads it from /archivo/. */
+const archivoDir = dirname(
+  createRequire(import.meta.url).resolve('@fontsource/archivo/files/archivo-latin-600-normal.woff2'),
+);
 
 const SHOT_WIDTH = 1280;
 const SHOT_HEIGHT = 800;
@@ -263,8 +268,8 @@ const STORYBOARD: Shot[] = [
        * actually sits keeps the surrounding events, and in this fixture that includes the run
        * boundary the violation straddles, which is what makes the finding legible.
        *
-       * Note what selecting the row COSTS: `panel.css:625` is "Selection outranks the issue tint",
-       * so the red row background is replaced by the selection blue. What still marks the row in
+       * Note what selecting the row COSTS: `panel.css` says "Selection outranks the issue tint",
+       * so the red row background is replaced by the selection yellow. What still marks the row in
        * the list is the 3px `border-left` severity gutter — a hairline once this is downsampled to
        * 1×. The evidence this shot actually rests on is the red ERROR card in the detail pane,
        * which names the rule and quotes the offending field; the list contributes the location.
@@ -590,9 +595,9 @@ async function main(): Promise<void> {
   }
 
   mkdirSync(outDir, { recursive: true });
-  // ONE server: dist/ at the root, listing/ mounted at /listing/. Same origin is not a tidiness
-  // preference — a cross-origin iframe cannot be driven by `frameLocator`.
-  const server = await startServer(distDir, { listing: listingDir });
+  // ONE server: dist/ at the root, listing/ and the caption font mounted beside it. Same origin is
+  // not a tidiness preference — a cross-origin iframe cannot be driven by `frameLocator`.
+  const server = await startServer(distDir, { listing: listingDir, archivo: archivoDir });
   const browser = await chromium.launch();
 
   const failures: string[] = [];
