@@ -1755,6 +1755,43 @@ async function checkNarrow(browser: Browser, origin: string): Promise<void> {
   }
 }
 
+/**
+ * The UI tab stacks its two columns in a narrower panel still, and the details then sit in a row
+ * sized to their own content. A height cap meant for the side-by-side layout cuts off the last line.
+ */
+async function checkStackedUi(browser: Browser, origin: string): Promise<void> {
+  const session = await openPanel(browser, origin, {
+    scheme: 'light',
+    viewport: { width: 700, height: 760 },
+    shim: 'devtools-live-genui',
+  });
+  try {
+    const { page } = session;
+    await page.waitForSelector('.agui-event-row');
+    await page.click('#agui-tab-ui');
+    await page.locator('.agui-ui__node[data-component]').nth(2).click();
+    const measured = await page.$eval('.agui-ui', (ui) => {
+      const main = ui.querySelector('.agui-ui__main')!.getBoundingClientRect();
+      const details = ui.querySelector('.agui-ui__details')!;
+      const box = details.getBoundingClientRect();
+      return {
+        stacked: box.top >= main.bottom,
+        hidden: details.scrollHeight - details.clientHeight,
+        gap: ui.getBoundingClientRect().bottom - box.bottom,
+      };
+    });
+    if (!measured.stacked) fail('the UI tab is not stacked at 700px, so its stacked layout went unchecked.');
+    if (measured.hidden > 0) {
+      fail(`the stacked UI tab hides ${String(measured.hidden)}px of the selected component, with room to show it.`);
+    }
+    if (measured.gap !== 16) fail(`the stacked UI tab leaves ${String(measured.gap)}px under the details, not 16px.`);
+    await page.screenshot({ path: join(outDir, 'narrow-ui.png') });
+    if (session.errors.length > 0) fail(`the stacked UI tab logged errors: ${session.errors.join(' | ')}`);
+  } finally {
+    await session.close();
+  }
+}
+
 /** Every match is laid out between the viewport's left and right edges, and there are `count` of them. */
 async function expectInside(page: Page, selector: string, count: number, what: string): Promise<void> {
   const boxes = await page.$$eval(selector, (els) =>
@@ -2715,6 +2752,7 @@ async function main(): Promise<void> {
     if (failures.length === 0) await checkState(browser, server.origin);
     if (failures.length === 0) await checkRuns(browser, server.origin);
     if (failures.length === 0) await checkNarrow(browser, server.origin);
+    if (failures.length === 0) await checkStackedUi(browser, server.origin);
     if (failures.length === 0) await checkLangGraph(browser, server.origin);
     if (failures.length === 0) await checkSignals(browser, server.origin);
     if (failures.length === 0) await checkUi(browser, server.origin);
@@ -2806,7 +2844,7 @@ async function main(): Promise<void> {
   );
   console.log(
     `at ${String(NARROW_WIDTH)}px the run picker and the Issues column stay in view, and no tab changes width — ` +
-      `${outDir}/narrow-run-picker.png, ${outDir}/narrow-runs.png`,
+      `${outDir}/narrow-run-picker.png, ${outDir}/narrow-runs.png, ${outDir}/narrow-ui.png`,
   );
   console.log('a LangGraph Platform capture reads as one (L11, L14, L15):');
   console.log(

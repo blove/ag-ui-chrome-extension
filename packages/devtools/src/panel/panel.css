@@ -2934,6 +2934,8 @@ code {
   border-radius: 4px;
   background: var(--agui-surface);
   align-self: start;
+  /* The space below is part of the height, or a stacked row sized to this box would cut it short. */
+  margin-bottom: 16px;
   max-height: calc(100% - 16px);
   box-sizing: border-box;
 }
