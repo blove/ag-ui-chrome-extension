@@ -36,6 +36,14 @@ function caseOf(text: string, connId: string): string {
   return text.slice(start, end);
 }
 
+/** The first connection's frames, as the generated file's own source evaluates them. */
+function framesIn(source: string): unknown[] {
+  const start = source.indexOf('const frames_1');
+  const literal = source.slice(start, source.indexOf('\n];', start) + 3);
+  const js = ts.transpileModule(literal, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  return new Function(`${js}\nreturn frames_1;`)() as unknown[];
+}
+
 /** Every identifier the TypeScript scanner sees outside comments, strings and templates' text. */
 function codeIdentifiers(source: string): string[] {
   const scanner = ts.createScanner(ts.ScriptTarget.ES2022, true, ts.LanguageVariant.Standard, source);
@@ -59,9 +67,11 @@ describe('toThreadplaneSpec (T2, T3, T5)', () => {
     expect(toThreadplaneSpec(linesOf(happyJsonl), { filename: FILENAME })).toBeNull();
   });
 
-  test('imports from where it is told to, for a spec run inside Threadplane itself', () => {
-    const text = toThreadplaneSpec(linesOf(langGraphJsonl(smallFrames)), { filename: FILENAME, importFrom: '../../public-api' });
-    expect(text).toContain("provideAgent, type StreamEvent } from '../../public-api';");
+  test('needs no framework: it imports Vitest and @threadplane/langgraph, and nothing else', () => {
+    expect([...spec(langGraphJsonl(smallFrames)).matchAll(/^import .* from '(.+)';$/gm)].map((match) => match[1])).toEqual([
+      'vitest',
+      '@threadplane/langgraph',
+    ]);
   });
 
   test('one it per LangGraph connection, in order, each replaying only its own frames; AG-UI connections are left out', () => {
@@ -75,15 +85,15 @@ describe('toThreadplaneSpec (T2, T3, T5)', () => {
 
     expect(text.match(/\n {2}it\(/g)).toHaveLength(2);
     expect(text.indexOf('replays connection c1 (run run-1)')).toBeLessThan(text.indexOf('replays connection c9 (run run-2)'));
-    expect(caseOf(text, 'c1')).toContain('frames_1.map(toStreamEvent)');
-    expect(caseOf(text, 'c9')).toContain('frames_2.map(toStreamEvent)');
+    expect(caseOf(text, 'c1')).toContain('await replay("agent", frames_1)');
+    expect(caseOf(text, 'c9')).toContain('await replay("agent", frames_2)');
     const frames2 = text.slice(text.indexOf('const frames_2'), text.indexOf('describe('));
     expect(frames2).toContain('"Second"');
     expect(frames2).not.toContain('"Hel"');
     expect(text).not.toContain('RUN_STARTED');
   });
 
-  test('a join connection (GET, no body) submits {} and asserts no payload', () => {
+  test('a join connection (GET, no body) replays under a stand-in assistant id', () => {
     const post = langGraphJsonl([{ event: 'metadata', data: { run_id: 'r-join' } }, aiChunk('m1', 'Hel')]);
     const join = langGraphJsonl([aiChunk('m1', 'lo'), { event: 'values', data: { messages: [] } }], {
       header: false,
@@ -97,42 +107,36 @@ describe('toThreadplaneSpec (T2, T3, T5)', () => {
     const joinCase = caseOf(text, 'c2');
 
     expect(joinCase).toContain('replays connection c2 (run r-join)');
-    expect(joinCase).toContain('const submitted = agent.submit({});');
-    expect(joinCase).toContain("assistantId: 'agent'");
-    expect(joinCase).not.toContain('payload');
-    expect(text).not.toContain('const request_2');
+    expect(joinCase).toContain('await replay("agent", frames_2)');
     expect(text).toContain('// Connection c2: GET http://localhost:2024/threads/t-1/runs/r-join/stream.');
   });
 
-  test('a captured command.resume is resumed, not submitted as state', () => {
-    const text = spec(langGraphJsonl(smallFrames, { body: { assistant_id: 'agent', input: null, command: { resume: 'yes' } } }));
-    expect(caseOf(text, 'c1')).toContain('const submitted = agent.submit({ resume: request_1.command.resume });');
-    expect(caseOf(text, 'c1')).not.toContain('payload');
+  test('the captured assistant id is the session’s', () => {
+    const text = spec(langGraphJsonl(smallFrames, { body: { assistant_id: 'trip', input: null, command: { resume: 'yes' } } }));
+    expect(caseOf(text, 'c1')).toContain('await replay("trip", frames_1)');
   });
 
   test('assertions are exactly the derived expectations: an absent one is not asserted', () => {
-    // An `updates` __interrupt__ leaves Threadplane silent about the status (see expectationsFor).
     const frames = [aiChunk('a1', 'Ok'), { event: 'updates', data: { __interrupt__: [{ value: 'q', id: 'i1' }] } }];
     const body = caseOf(spec(langGraphJsonl(frames)), 'c1');
-    expect(body).not.toContain('agent.status()');
-    expect(body).toContain('expect(agent.interrupt()).toBeDefined();');
+    expect(body).toContain('expect(outcome).toBe("paused");');
+    expect(body).toContain('expect(snapshot.interrupts).not.toHaveLength(0);');
+    expect(body).not.toContain('messages');
     expect(body).not.toContain('toolCalls');
   });
 
-  test('tool-call names are asserted, in order, when Threadplane shows them', () => {
+  test('tool-call names are asserted when the final state holds them', () => {
     const asking = { type: 'ai', id: 'a1', content: '', tool_calls: [{ name: 'lookup', id: 'c1', args: {} }] };
-    const frames = [
-      { event: 'values', data: { messages: [human, asking] } },
-      aiChunk('a2', 'Done'),
-      { event: 'values', data: { messages: [human, asking, { type: 'ai', id: 'a2', content: 'Done' }] } },
-    ];
-    expect(spec(langGraphJsonl(frames))).toContain('expect(agent.toolCalls().map((call) => call.name)).toEqual(["lookup"]);');
+    const frames = [{ event: 'values', data: { messages: [human, asking, { type: 'ai', id: 'a2', content: 'Done' }] } }];
+    expect(spec(langGraphJsonl(frames))).toContain(
+      'expect(snapshot.toolCalls.map((call) => call.name)).toEqual(expect.arrayContaining(["lookup"]));',
+    );
   });
 
-  test('no lastAssistantText helper when no it asserts text', () => {
-    const text = spec(langGraphJsonl([{ event: 'error', data: { message: 'boom' } }], { body: { assistant_id: 'agent', command: { resume: 1 } } }));
-    expect(text).not.toContain('lastAssistantText');
-    expect(text).toContain('expect(agent.status()).toBe("error");');
+  test('a capture that states nothing certain still gets a case, and no unused variable', () => {
+    const body = caseOf(spec(langGraphJsonl([{ event: 'values', data: null }])), 'c1');
+    expect(body).toContain('const { outcome } = await replay(');
+    expect(body).toContain('expect(outcome).toBeDefined();');
   });
 
   test('a captured URL cannot close the header comment', () => {
@@ -160,6 +164,40 @@ describe('toThreadplaneSpec (T2, T3, T5)', () => {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
     });
     expect((diagnostics ?? []).filter((d) => d.category === ts.DiagnosticCategory.Error)).toEqual([]);
+  });
+
+  test('no captured text can steer Vitest, which reads pragmas out of a test file’s strings and comments', () => {
+    // Assembled, because Vitest would obey them in this file too.
+    const pragmas = ['see ', 'vitest-environment-options to {} ', 'vitest-environment comment ', 'jest-environment jsdom\n// ', 'module-tag slow'].join('@');
+    const out = spec(
+      langGraphJsonl([{ event: 'metadata', data: { run_id: pragmas } }, { event: 'values', data: { messages: [human, { type: 'ai', id: pragmas, content: pragmas }] } }], {
+        connId: pragmas,
+        url: `http://localhost:2024/${pragmas}`,
+        body: { assistant_id: pragmas, input: { [pragmas]: pragmas } },
+      }).replace('"url":"http://localhost:2024"', `"url":${JSON.stringify(pragmas)}`),
+    );
+    expect(out).not.toMatch(/@(?:vitest|jest)-|@module-tag/);
+    // The text itself survives: it is only spelled differently.
+    expect((framesIn(out)[1] as { data: { messages: { content: string }[] } }).data.messages[1]?.content).toBe(pragmas);
+  });
+
+  test('the frames evaluate to exactly what was captured, a __proto__ key included', () => {
+    const data = JSON.parse(
+      '{"messages":[],"__proto__":{"a":1},"text":"\\"__proto__\\": 1","quoted\\"__proto__":2,"deep":[{"__proto__":null,"at":"me@example.com"}]}',
+    ) as unknown;
+    const frames = framesIn(spec(langGraphJsonl([{ event: 'values', data }])));
+    expect(JSON.stringify(frames)).toBe(JSON.stringify([{ event: 'values', data }]));
+  });
+
+  test('shows the request without replaying it, so a prompt or resume value can still be read', () => {
+    const out = spec(langGraphJsonl(smallFrames, { body: { assistant_id: 'trip', command: { resume: 'yes */\u2028' } } }));
+    expect(out).toContain('// Request, not replayed: {"assistant_id":"trip","command":{"resume":"yes * / "}}\n');
+    expect(spec(langGraphJsonl(smallFrames, { method: 'GET', body: null }))).not.toContain('// Request');
+  });
+
+  test('a run with no final state says why it is asserted as interrupted', () => {
+    const body = caseOf(spec(langGraphJsonl([aiChunk('a1', 'Hel')])), 'c1');
+    expect(body).toMatch(/\/\/ .*no final state.*\n\s*expect\(outcome\)\.toBe\("interrupted"\);/);
   });
 
   test('a header field of the wrong type in an imported file does not throw', () => {

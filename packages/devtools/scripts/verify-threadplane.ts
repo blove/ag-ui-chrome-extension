@@ -1,26 +1,23 @@
 /**
- * T7: the acceptance test for the Threadplane export — generated specs run inside a real
- * Threadplane checkout, under Threadplane's own Vitest config and a strict type check.
+ * T7: the acceptance test for the Threadplane export — generated specs, run and type-checked
+ * against a real `@threadplane/langgraph`.
  *
  *   pnpm verify:threadplane [<threadplane-checkout>] [--mutate]
  *
- * The checkout is the argument, else `THREADPLANE_DIR`, else `~/repos/angular-agent-framework`.
- * On demand and before release, not in CI: CI has no Threadplane checkout.
+ * With no argument it uses the published package this workspace installs, and CI runs it that way.
+ * Given a checkout, it uses the packages built in its `dist/libs`, to try a release before it ships.
  *
- * For every capture below, plain and with every redaction group, the spec the Export button
- * would produce is written to `libs/langgraph/src/lib/__devtools_replay__/` (importing
- * Threadplane's `public-api` directly, since the package is not installed inside its own tree),
- * type-checked, and run. The directory is removed afterwards whatever happens, and the checkout's
- * `git status` must be what it was before — the script refuses to start over an existing
- * directory so it never deletes something it did not write.
+ * For every capture below, plain and with every redaction group, the spec the Export button would
+ * produce is written to a temporary folder in this package, type-checked, and run by Vitest. The
+ * folder is removed afterwards whatever happens.
  *
  * `--mutate` flips one generated expectation. The run must then fail: that is the proof the
  * green run asserts something.
  */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // The harness scenarios are the same frames the e2e serves over real SSE. The harness file
 // imports `@devtools/…`, which this package's tsconfig maps back onto `src/` for this import.
@@ -33,8 +30,7 @@ import { loadJsonl } from '../src/panel/import/load-jsonl';
 import { initialPanelState } from '../src/panel/model/panel-types';
 import { aiChunk, DEFAULT_LG_BODY, langGraphJsonl } from '../src/test/langgraph-capture';
 
-const REPLAY_DIR = 'libs/langgraph/src/lib/__devtools_replay__';
-const IMPORT_FROM = '../../public-api';
+const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 const EXPORTED_AT = '2026-09-30T12:00:00.000Z';
 
 interface Capture {
@@ -60,7 +56,7 @@ function captures(): Capture[] {
       firstSeq: join.frames.length + 1,
     }),
   ].join('\n');
-  // The run that answers lg-interrupt's question: a `command.resume` body with `input: null` (T3).
+  // The run that answers lg-interrupt's question: a `command.resume` body with `input: null`.
   const resume = langGraphJsonl(
     [
       { event: 'metadata', data: { run_id: 'r-resume', attempt: 1 } },
@@ -79,7 +75,7 @@ function captures(): Capture[] {
     { body: { assistant_id: 'agent', input: null, command: { resume: 'approved' }, stream_mode: DEFAULT_LG_BODY.stream_mode } },
   );
   // lg-tools-subgraph's final `values` drops the tool-calling AI message, so it asserts no tool
-  // names; this capture keeps it, so the toolCallNames expectation is run for real too.
+  // names. This capture keeps it, so the tool-name assertion is run for real too.
   const human = { type: 'human', id: 'h1', content: 'weather in SF?' };
   const toolCalls = langGraphJsonl([
     { event: 'metadata', data: { run_id: 'r-tool-calls', attempt: 1 } },
@@ -102,7 +98,23 @@ function captures(): Capture[] {
       },
     },
   ]);
+  // Text that would steer Vitest from inside the generated file, and a key that would set a
+  // prototype there. The at signs are joined on so that no tool reads the pragmas in this file.
+  const pragmas = ['Put the ', 'vitest-environment comment first, or ', 'vitest-environment-options to pass JSON.\n// ', 'module-tag slow'].join('@');
+  const hostile = langGraphJsonl(
+    [
+      { event: 'metadata', data: { run_id: pragmas } },
+      {
+        event: 'values',
+        data: JSON.parse(
+          `{"messages":[{"type":"human","id":"h1","content":"hi"},{"type":"ai","id":"a1","content":${JSON.stringify(pragmas)}}],"__proto__":{"a":1},"__interrupt__":[{"id":"i1","value":{"__proto__":{"b":1}}}]}`,
+        ) as unknown,
+      },
+    ],
+    { connId: pragmas, body: { assistant_id: pragmas, input: { [pragmas]: pragmas } } },
+  );
   return [
+    { name: 'hostile', jsonl: hostile },
     { name: 'lg-reasoning', jsonl: reasoning },
     { name: 'lg-tools-subgraph', jsonl: langGraphJsonl(tools.frames) },
     { name: 'lg-interrupt', jsonl: langGraphJsonl(interrupt.frames) },
@@ -122,84 +134,112 @@ function captures(): Capture[] {
 function specFor(capture: Capture, groups: RedactionGroup[], filename: string): string {
   const state = applyLoaded(initialPanelState(), loadJsonl(capture.jsonl), `${capture.name}.agui.jsonl`, 0);
   const { lines } = buildExport(state, { scope: null, groups, toolVersion: 'verify-threadplane', exportedAtIso: EXPORTED_AT });
-  const spec = toThreadplaneSpec(lines, { filename, importFrom: IMPORT_FROM });
+  const spec = toThreadplaneSpec(lines, { filename });
   if (spec === null) throw new Error(`${capture.name}: no LangGraph connection in the export`);
   return spec;
 }
 
-/** Flip the first status assertion, which every generated spec has. */
-function mutate(spec: string): { spec: string; description: string } {
-  const match = /expect\(agent\.status\(\)\)\.toBe\("(idle|error)"\);/.exec(spec);
-  if (match === null) throw new Error('--mutate: no status assertion to flip');
-  const flipped = match[1] === 'idle' ? 'error' : 'idle';
+/** The start of each kind of assertion the export can write. */
+const ASSERTIONS = [
+  'expect(outcome).toBe("',
+  'expect(snapshot.interrupts)',
+  'expect(snapshot.messages.find(',
+  'expect(snapshot.toolCalls.map(',
+] as const;
+
+/** Flip the first outcome assertion. */
+function mutate(spec: string): { spec: string; description: string } | undefined {
+  const match = /expect\(outcome\)\.toBe\("(\w+)"\);/.exec(spec);
+  if (match === null) return undefined;
+  const flipped = match[1] === 'success' ? 'error' : 'success';
   return {
-    spec: spec.replace(match[0], `expect(agent.status()).toBe("${flipped}");`),
-    description: `status "${match[1] ?? ''}" → "${flipped}"`,
+    spec: spec.replace(match[0], `expect(outcome).toBe("${flipped}");`),
+    description: `outcome "${match[1] ?? ''}" → "${flipped}"`,
   };
 }
 
+/** One entry point of a package built in a checkout's `dist/libs`. */
+interface BuiltEntry {
+  readonly specifier: string;
+  readonly runtime: string;
+  readonly types: string;
+}
+
+/** Every entry point of the two packages a spec reaches: `@threadplane/core/tools` and the like too. */
+function builtEntries(checkout: string): BuiltEntry[] {
+  return ['langgraph', 'core'].flatMap((name) => {
+    const root = join(checkout, 'dist/libs', name);
+    const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+      exports: Record<string, { types?: string; default?: string }>;
+    };
+    return Object.entries(manifest.exports).flatMap(([key, { types, default: runtime }]) =>
+      types === undefined || runtime === undefined
+        ? []
+        : [{ specifier: join(`@threadplane/${name}`, key), runtime: join(root, runtime), types: join(root, types) }],
+    );
+  });
+}
+
 /**
- * The strict check the previous manual verification used: the specs must type-check under the
- * flags a Threadplane consumer is likely to have on, not just run under Vitest's transpile-only
- * pipeline. Extends the library's build tsconfig so `lib`, `module`, decorators and the like match.
+ * The specs must type-check under the flags an app is likely to have on, not just run under
+ * Vitest's transpile-only pipeline.
  */
-const TYPECHECK_TSCONFIG = {
-  extends: '../../../tsconfig.lib.json',
-  compilerOptions: {
-    strict: true,
-    noUnusedLocals: true,
-    noPropertyAccessFromIndexSignature: true,
-    noEmit: true,
-    declaration: false,
-    declarationMap: false,
-    inlineSources: false,
-    // As Threadplane's own tsconfig.type-tests.json: wide enough to hold the sibling libraries
-    // the public API reaches through tsconfig paths.
-    rootDir: '../../../../..',
-    skipLibCheck: true,
-    types: [],
-  },
-  files: [],
-  include: ['./*.spec.ts'],
-  // The library config excludes specs; these are the files to check.
-  exclude: [],
-  references: [],
+function typecheckConfig(entries: readonly BuiltEntry[]): object {
+  return {
+    compilerOptions: {
+      target: 'ES2022',
+      lib: ['ES2022', 'DOM'],
+      module: 'ESNext',
+      moduleResolution: 'bundler',
+      strict: true,
+      noUnusedLocals: true,
+      noUnusedParameters: true,
+      noImplicitReturns: true,
+      noPropertyAccessFromIndexSignature: true,
+      noUncheckedIndexedAccess: true,
+      exactOptionalPropertyTypes: true,
+      noEmit: true,
+      skipLibCheck: true,
+      types: [],
+      paths: Object.fromEntries(entries.map(({ specifier, types }) => [specifier, [types]])),
+    },
+    include: ['./*.spec.ts'],
+  };
+}
+
+function vitestConfig(entries: readonly BuiltEntry[]): string {
+  const alias = entries.map(({ specifier, runtime }) => `{ find: /^${specifier.replaceAll('/', '\\/')}$/, replacement: ${JSON.stringify(runtime)} }`);
+  // Built packages are inlined, so the alias also reaches the import one makes of the other.
+  // The specs share nothing, so one worker runs them all instead of starting one for each.
+  return `export default {
+  resolve: { alias: [${alias.join(', ')}] },
+  test: { isolate: false, maxWorkers: 1, server: { deps: { inline: [/dist\\/libs/] } } },
 };
+`;
+}
 
 interface RunResult {
   readonly code: number;
   readonly output: string;
 }
 
-let current: ReturnType<typeof spawn> | undefined;
+const running = new Set<ReturnType<typeof spawn>>();
 
 function run(command: string, args: string[], cwd: string): Promise<RunResult> {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(command, args, { cwd, env: { ...process.env, CI: '1', NO_COLOR: '1' } });
-    current = child;
+    running.add(child);
     let output = '';
     const take = (chunk: Buffer): void => {
-      const text = chunk.toString();
-      output += text;
-      process.stdout.write(text);
+      output += chunk.toString();
     };
     child.stdout.on('data', take);
     child.stderr.on('data', take);
     child.on('error', reject);
     child.on('close', (code) => {
-      current = undefined;
+      running.delete(child);
       resolvePromise({ code: code ?? 1, output });
     });
-  });
-}
-
-function gitStatus(dir: string): Promise<string> {
-  return new Promise((resolvePromise, reject) => {
-    const child = spawn('git', ['-C', dir, 'status', '--porcelain', '--untracked-files=all']);
-    let out = '';
-    child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
-    child.on('error', reject);
-    child.on('close', (code) => (code === 0 ? resolvePromise(out) : reject(new Error(`git status exited ${String(code)}`))));
   });
 }
 
@@ -215,42 +255,34 @@ function vitestSummary(output: string): string[] {
 async function main(): Promise<number> {
   const args = process.argv.slice(2);
   const mutateFlag = args.includes('--mutate');
-  const positional = args.filter((arg) => !arg.startsWith('--'));
-  const threadplane = resolve(positional[0] ?? process.env['THREADPLANE_DIR'] ?? join(homedir(), 'repos/angular-agent-framework'));
-  const libDir = join(threadplane, 'libs/langgraph');
-  const outDir = join(threadplane, REPLAY_DIR);
-
-  if (!existsSync(join(libDir, 'vite.config.mts'))) {
-    console.error(`verify:threadplane: ${threadplane} is not a Threadplane checkout (no libs/langgraph/vite.config.mts)`);
-    return 2;
-  }
-  if (existsSync(outDir)) {
-    console.error(`verify:threadplane: ${outDir} already exists — refusing to overwrite it. Remove it and re-run.`);
-    return 2;
+  const checkout = args.find((arg) => !arg.startsWith('--'));
+  let entries: BuiltEntry[] = [];
+  if (checkout !== undefined) {
+    if (!existsSync(join(resolve(checkout), 'dist/libs/langgraph/package.json'))) {
+      console.error(`verify:threadplane: ${resolve(checkout)} has no built @threadplane/langgraph (dist/libs/langgraph)`);
+      return 2;
+    }
+    entries = builtEntries(resolve(checkout));
   }
 
-  const before = await gitStatus(threadplane);
-  let created = false;
-  const cleanUp = (): void => {
-    if (created) rmSync(outDir, { recursive: true, force: true });
-    created = false;
-  };
+  const outDir = mkdtempSync(join(PACKAGE_DIR, '.threadplane-replay-'));
+  const cleanUp = (): void => rmSync(outDir, { recursive: true, force: true });
   const onSignal = (signal: NodeJS.Signals): void => {
-    current?.kill(signal);
+    for (const child of running) child.kill(signal);
     cleanUp();
-    console.error(`\nverify:threadplane: interrupted by ${signal}; removed ${REPLAY_DIR}`);
     process.exit(130);
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
+  process.on('SIGHUP', onSignal);
 
   let vitest: RunResult;
   let tsc: RunResult;
   const written: string[] = [];
+  // A generator that stopped asserting would still pass both checks, so every kind must appear.
+  const asserted = new Map<string, number>(ASSERTIONS.map((kind) => [kind, 0]));
   let mutation: string | undefined;
   try {
-    mkdirSync(outDir);
-    created = true;
     for (const capture of captures()) {
       for (const [suffix, groups] of [
         ['', []],
@@ -258,43 +290,50 @@ async function main(): Promise<number> {
       ] as const) {
         const filename = `${capture.name}${suffix}.spec.ts`;
         let spec = specFor(capture, [...groups], filename);
-        if (mutateFlag && mutation === undefined) {
-          const mutated = mutate(spec);
+        const mutated = mutateFlag && mutation === undefined ? mutate(spec) : undefined;
+        if (mutated !== undefined) {
           spec = mutated.spec;
           mutation = `${filename}: ${mutated.description}`;
         }
         writeFileSync(join(outDir, filename), spec);
+        for (const kind of ASSERTIONS) asserted.set(kind, (asserted.get(kind) ?? 0) + spec.split(kind).length - 1);
         written.push(filename);
       }
     }
-    writeFileSync(join(outDir, 'tsconfig.json'), `${JSON.stringify(TYPECHECK_TSCONFIG, null, 2)}\n`);
-    console.log(`verify:threadplane: wrote ${String(written.length)} specs to ${outDir}`);
-    if (mutation !== undefined) console.log(`verify:threadplane: --mutate flipped ${mutation}`);
+    writeFileSync(join(outDir, 'tsconfig.json'), `${JSON.stringify(typecheckConfig(entries), null, 2)}\n`);
+    writeFileSync(join(outDir, 'vitest.config.mjs'), vitestConfig(entries));
 
-    console.log('\n$ tsc --noEmit -p __devtools_replay__/tsconfig.json');
-    tsc = await run(join(threadplane, 'node_modules/.bin/tsc'), ['--noEmit', '-p', join(REPLAY_DIR, 'tsconfig.json')], threadplane);
-    console.log('\n$ vitest run --config vite.config.mts src/lib/__devtools_replay__');
-    vitest = await run(join(threadplane, 'node_modules/.bin/vitest'), ['run', '--config', 'vite.config.mts', 'src/lib/__devtools_replay__'], libDir);
+    const bin = join(PACKAGE_DIR, 'node_modules/.bin');
+    [tsc, vitest] = await Promise.all([
+      run(join(bin, 'tsc'), ['-p', outDir], PACKAGE_DIR),
+      run(join(bin, 'vitest'), ['run', '--root', outDir, '--config', join(outDir, 'vitest.config.mjs')], PACKAGE_DIR),
+    ]);
   } finally {
     cleanUp();
   }
 
-  const after = await gitStatus(threadplane);
-  const clean = before === after;
+  if (tsc.code !== 0) console.log(tsc.output);
+  if (vitest.code !== 0) console.log(vitest.output);
+  console.log('── verify:threadplane ──');
+  console.log(`threadplane: ${checkout === undefined ? `published ${installedVersion()}` : resolve(checkout)}`);
+  console.log(`specs:       ${String(written.length)} (${written.join(', ')})`);
+  if (mutation !== undefined) console.log(`mutation:    ${mutation}`);
+  console.log(`type check:  ${tsc.code === 0 ? 'passed' : `FAILED (exit ${String(tsc.code)})`}`);
+  console.log(`vitest:      ${vitest.code === 0 ? 'passed' : `FAILED (exit ${String(vitest.code)})`}`);
+  for (const line of vitestSummary(vitest.output)) console.log(`             ${line}`);
 
-  console.log('\n── verify:threadplane summary ──');
-  console.log(`checkout:   ${threadplane}`);
-  console.log(`specs:      ${String(written.length)} (${written.join(', ')})`);
-  if (mutation !== undefined) console.log(`mutation:   ${mutation}`);
-  console.log(`type check: ${tsc.code === 0 ? 'passed' : `FAILED (exit ${String(tsc.code)})`}`);
-  console.log(`vitest:     ${vitest.code === 0 ? 'passed' : `FAILED (exit ${String(vitest.code)})`}`);
-  for (const line of vitestSummary(vitest.output)) console.log(`            ${line}`);
-  console.log(`checkout:   ${clean ? 'git status unchanged' : 'git status CHANGED'}`);
-  if (!clean) console.log(`before:\n${before}\nafter:\n${after}`);
+  const missing = ASSERTIONS.filter((kind) => asserted.get(kind) === 0);
+  console.log(`assertions:  ${[...asserted].map(([kind, count]) => `${String(count)} ${kind}`).join(', ')}`);
+  if (missing.length > 0) console.log(`MISSING:     no spec asserts ${missing.join(' or ')}`);
 
-  const ok = tsc.code === 0 && vitest.code === 0 && clean;
-  console.log(`result:     ${ok ? 'PASS' : 'FAIL'}`);
+  const ok = tsc.code === 0 && vitest.code === 0 && missing.length === 0;
+  console.log(`result:      ${ok ? 'PASS' : 'FAIL'}`);
   return ok ? 0 : 1;
+}
+
+function installedVersion(): string {
+  const manifest = JSON.parse(readFileSync(join(PACKAGE_DIR, 'node_modules/@threadplane/langgraph/package.json'), 'utf8')) as { version: string };
+  return manifest.version;
 }
 
 main().then(

@@ -3,7 +3,7 @@
 **Date:** 2026-09-30
 **Requirements:** [`docs/spec/ag-ui-devtools-v0.1.md`](../../spec/ag-ui-devtools-v0.1.md) §14.2
 **Depends on:** LangGraph Platform support (§14.1; [`2026-09-29-langgraph-normalization-design.md`](2026-09-29-langgraph-normalization-design.md)), all merged.
-**Status:** T1–T7 built (2026-09-30). Deviations from the text below are recorded in §6.
+**Status:** T1–T7 built (2026-09-30), and rebuilt for Threadplane 0.4 (2026-12-23). §7 is what stands now; where it differs from §§1–6, it replaces them.
 
 §14.2: *"Captured run → a test file that replays it through Threadplane's transport seam … Prod bug to failing test in one click. Highest-value item on the list."*
 
@@ -103,3 +103,29 @@ Where the build differs from the decisions above:
   `__devtools_replay__/`, removes it on exit and on SIGINT/SIGTERM, and fails if the checkout's
   `git status` changed; `--mutate` flips one status assertion and the run must fail. At
   Threadplane `79aabe3fd`: 12 spec files, 14 tests, all passing.
+
+## 7. Rebuilt for Threadplane 0.4 (2026-12-23)
+
+Threadplane 0.4 moved `provideAgent` and `injectAgent` to `@threadplane/angular` and replaced the
+engine under them, so every generated spec failed at its first import. Nothing noticed, because T7
+ran by hand and wrote into a folder that release removed. What changed:
+
+- **No framework (replaces §1's wiring and T2's `TestBed`).** The spec calls `createSession({ assistantId,
+  transport })` from `@threadplane/langgraph` and reads `session.getSnapshot()`. It imports only that and
+  Vitest, so it runs in a React app too. It needs Threadplane 0.4 or later.
+- **The request is not replayed (replaces T3).** The spec calls `submit(null)`, which adds no message. A
+  session gives a message it submits an id of its own, so submitting the captured one would show it
+  twice: once from the submit and once from the captured stream.
+  The captured body stays in the file as a comment.
+- **Assertions are read off the frames, not predicted (replaces T4's port).** The 0.2.0 engine had been
+  copied line by line to work out what Threadplane would show, and the copy was wrong once the engine
+  changed: an error inside a child graph no longer fails the run, for one. `expectationsFor` now claims only
+  what the frames state: how the run ended, the last assistant message in the final state (or the partial
+  one a cut-off stream was sending), and the tools the final state says were called. Anything else is left
+  out. Its tests hold each claim against a real session.
+- **Captured text cannot steer the test runner.** Vitest reads pragmas such as its environment comment
+  anywhere in a test file, strings included, so a message that mentioned one could stop a whole run. The
+  spec escapes every captured at sign. A captured `__proto__` key is written as a property, not a prototype.
+- **The proof runs in CI (replaces T7).** `@threadplane/langgraph` is a pinned dev dependency, and
+  `pnpm verify:threadplane` type-checks and runs the generated specs on it. Given a checkout, it uses that
+  checkout's `dist/libs` instead, to try a release before it ships. Bump the pin when Threadplane releases.

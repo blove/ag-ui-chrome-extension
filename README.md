@@ -32,8 +32,9 @@ against the A2UI basic catalog); a Threadplane development build's render report
 only (cacheplane/threadplane#1215, first shipped in 0.3.4) — makes the node states the app's
 own. Captures export and re-import as `.agui.jsonl`, redacted or not.
 A LangGraph Platform capture also exports as a ready-to-run Threadplane test — Export →
-**Download Threadplane test (.spec.ts)** replays it through `@threadplane/langgraph`'s
-`MockAgentTransport` and passes as generated; edit an assertion and it becomes a regression test.
+**Download Threadplane test (.spec.ts)** replays it through a real `@threadplane/langgraph` session
+on `MockAgentTransport`, and passes as generated; edit an assertion and it becomes a regression
+test. It runs with Vitest in an Angular or a React app, and needs Threadplane 0.4 or later.
 On a page backed by a CopilotKit runtime, Session also names the runtime's version, its mode and the
 agents it reports, read passively from the `/info` response the page's own client fetches when it
 connects — so the agent list is there before any run. Most AG-UI apps have no CopilotKit runtime and
@@ -106,7 +107,7 @@ pnpm icons            # listing/icon.svg → public/icons/*.png (run BEFORE buil
 pnpm listing:fixture  # regenerate the demo capture the screenshots use
 pnpm listing:assets   # → packages/devtools/listing/out/*.png (run AFTER build)
 pnpm verify:listing   # assert the store copy fits every CWS field limit
-pnpm verify:threadplane [dir]  # run generated Threadplane specs in a Threadplane checkout (on demand)
+pnpm verify:threadplane [dir]  # run generated Threadplane specs on the published package, or on a checkout's build
 ```
 
 `pnpm package` requires an existing `dist/`, so the release sequence is

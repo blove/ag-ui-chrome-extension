@@ -359,7 +359,7 @@ const STORYBOARD: Shot[] = [
      * ready-to-run Threadplane test" is `Download Threadplane test (.spec.ts)`, enabled because
      * this capture has a LangGraph connection. "Ready-to-run" is held to account outside this
      * script: `pnpm verify:threadplane` generates this very capture's spec, plain and redacted,
-     * and runs it inside a Threadplane checkout.
+     * and runs it on the published `@threadplane/langgraph`, in CI.
      */
     sub: 'Export .agui.jsonl, redacted group by group — or a LangGraph run as a ready-to-run Threadplane test.',
     scheme: 'light',

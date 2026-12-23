@@ -124,6 +124,13 @@ jobs:
       - name: Test
         run: pnpm test
 
+      # The Threadplane test the Export button writes is code we never see run: it runs in someone
+      # else's app. This generates one for each capture, type-checks it strictly and runs it on the
+      # published `@threadplane/langgraph` pinned in packages/devtools. When this check ran only by
+      # hand, a Threadplane release broke every generated file and nothing here noticed.
+      - name: Verify the Threadplane test export
+        run: pnpm verify:threadplane
+
       # Asserts things no other gate can see: that each manifest entry's emitted chunk holds
       # the code it should (a basename collision silently swapped two of them once), that the
       # privacy invariants hold in the built manifest, that the panel HTML reached dist/, and

@@ -39,12 +39,10 @@ describe('toThreadplaneSpec over a redacted export (T5)', () => {
     expect(out).toContain('PARTIALLY REDACTED (requirements §11 groups redacted: text, reasoning, toolArgs, toolResults, state)');
     expect(out).not.toContain('Hello');
     expect(out).not.toContain('"hi"');
-    const request = lines.find((line) => line.kind === 'request');
     const frames = lines.flatMap((line) => (line.kind === 'event' ? [frameOf(line)] : []));
-    const redactedInput = (request?.input as { input: unknown }).input;
-    const expected = expectationsFor(frames, { state: redactedInput }).lastAssistantText;
-    expect(expected).toContain('«redacted');
-    expect(out).toContain(`expect(lastAssistantText(agent)).toBe(${JSON.stringify(expected)});`);
+    const answer = expectationsFor(frames).answer?.text;
+    expect(answer).toContain('«redacted');
+    expect(out).toContain(`?.content).toBe(${JSON.stringify(answer)});`);
   });
 
 });
