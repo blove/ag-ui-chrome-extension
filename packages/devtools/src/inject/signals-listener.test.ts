@@ -17,6 +17,17 @@ const REPORT: ThreadplaneDevtoolsReport = {
   tMs: 812.25,
 };
 
+/** What an AG-UI session reports when a run pauses: version 2, names version 1 does not have. */
+const REPORT_V2: ThreadplaneDevtoolsReport = {
+  v: 2,
+  agent: 'agent-2',
+  adapter: 'ag-ui',
+  seq: 18,
+  eventType: 'RUN_FINISHED',
+  wrote: ['interrupts', 'decision', 'inputBlocked'],
+  tMs: 640.5,
+};
+
 /** A target that records what was registered on it, so the listener can be called directly. */
 function fakeTarget(): SignalsTarget & { registered: Array<[string, (event: Event) => void]> } {
   const registered: Array<[string, (event: Event) => void]> = [];
@@ -66,6 +77,16 @@ describe('installSignalsListener', () => {
     expect(posted.every(isInjectMessage)).toBe(true);
   });
 
+  it('relays a v2 report unchanged', () => {
+    const { posted, dispatch } = install();
+    dispatch(hook(REPORT_V2));
+    // The report's `v` is its own; the message around it stays at the protocol's.
+    expect(posted).toEqual([
+      { source: AGUI_DT_SOURCE, v: PROTOCOL_VERSION, kind: 'signals', report: REPORT_V2 },
+    ]);
+    expect(posted.every(isInjectMessage)).toBe(true);
+  });
+
   it('posts a copy, never the page’s own object', () => {
     const { posted, dispatch } = install();
     const detail = { ...REPORT, wrote: [...REPORT.wrote] };
@@ -93,6 +114,8 @@ describe('installSignalsListener', () => {
     dispatch(hook({ ...REPORT, wrote: ['password'] }));
     dispatch(hook({ ...REPORT, adapter: 'langgraph', wrote: ['state'] }));
     dispatch(hook({ ...REPORT, eventType: 'x'.repeat(129) }));
+    dispatch(hook({ ...REPORT_V2, v: 3 }));
+    dispatch(hook({ ...REPORT_V2, wrote: ['isLoading'] }));
     expect(posted).toEqual([]);
   });
 

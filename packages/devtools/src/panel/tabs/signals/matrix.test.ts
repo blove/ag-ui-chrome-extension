@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ThreadplaneDevtoolsReport } from '../../../core/signals/report';
-import { columnLabel, MAX_COLUMN_LABEL, MAX_COLUMNS, signalBlocks } from './matrix';
+import { columnLabel, MAX_COLUMN_LABEL, MAX_COLUMNS, signalBlocks, type SignalBlock } from './matrix';
 
 function report(
   agent: string,
@@ -10,6 +10,18 @@ function report(
   eventType = 'TEXT_MESSAGE_CONTENT',
 ): ThreadplaneDevtoolsReport {
   return { v: 1, agent, adapter, seq, eventType, wrote, tMs: seq };
+}
+
+function v2(...args: Parameters<typeof report>): ThreadplaneDevtoolsReport {
+  return { ...report(...args), v: 2 };
+}
+
+/** Every cell the block draws lit, against every name its shown columns wrote. */
+function litCells(block: SignalBlock | undefined): number {
+  return (block?.columns ?? []).reduce(
+    (total, column) => total + (block?.rows ?? []).filter((name) => column.lit.has(name)).length,
+    0,
+  );
 }
 
 describe('signalBlocks', () => {
@@ -39,6 +51,47 @@ describe('signalBlocks', () => {
     ]);
     // AG-UI vocabulary: messages, status, isLoading, error, toolCalls, state, …
     expect(block?.rows).toEqual(['messages', 'status', 'isLoading', 'state']);
+  });
+
+  it('a v2 ag-ui block orders rows by the v2 list', () => {
+    const [block] = signalBlocks([
+      v2('a', 1, ['clientTools', 'inputBlocked', 'plan', 'subagents']),
+      v2('a', 2, ['interrupts', 'state', 'error', 'messages']),
+    ]);
+    expect(block?.rows).toEqual([
+      'messages', 'error', 'state', 'interrupts', 'subagents', 'plan', 'inputBlocked', 'clientTools',
+    ]);
+  });
+
+  it('lays out a v1 and a v2 AG-UI agent on one page, each by its own list', () => {
+    const blocks = signalBlocks([
+      report('old', 1, ['interruptSession', 'isLoading', 'error']),
+      v2('new', 1, ['decision', 'interrupts', 'error']),
+    ]);
+    expect(blocks.map((block) => block.rows)).toEqual([
+      ['isLoading', 'error', 'interruptSession'],
+      ['error', 'interrupts', 'decision'],
+    ]);
+  });
+
+  it('keeps every lit cell when one agent’s reports mix versions', () => {
+    const [block] = signalBlocks([
+      report('a', 1, ['isLoading', 'state', 'status']),
+      v2('a', 2, ['plan', 'interrupts', 'status']),
+    ]);
+    // The first column's list, then the names only the later column's list has.
+    expect(block?.rows).toEqual(['status', 'isLoading', 'state', 'interrupts', 'plan']);
+    expect(litCells(block)).toBe(6);
+  });
+
+  it('keeps every lit cell when one agent’s sessions use both adapters', () => {
+    // Threadplane gives one agent one id across the sessions it creates, whatever their backend.
+    const [block] = signalBlocks([
+      report('a', 1, ['values', 'messages'], 'langgraph', 'values'),
+      v2('a', 2, ['state', 'messages']),
+    ]);
+    expect(block?.rows).toEqual(['values', 'messages', 'state']);
+    expect(litCells(block)).toBe(4);
   });
 
   it('columns are the reports in seq order, each with the names it lit', () => {

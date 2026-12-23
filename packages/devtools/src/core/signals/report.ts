@@ -40,7 +40,7 @@ export const LANGGRAPH_SIGNALS = [
   'custom',
 ] as const;
 
-/** AG-UI's signal names: the fields of Threadplane's `ReducerStore` (G4), in row order. */
+/** AG-UI's signal names at `v: 1`: the fields of Threadplane 0.3's `ReducerStore` (G4), in row order. */
 export const AG_UI_SIGNALS = [
   'messages',
   'status',
@@ -54,12 +54,40 @@ export const AG_UI_SIGNALS = [
   'interruptSession',
 ] as const;
 
+/**
+ * AG-UI's signal names at `v: 2`: the snapshot fields a Threadplane AG-UI session reports, in row
+ * order (`REPORTED` in its `session-instruments.ts`). The session replaced the store above, so the
+ * two lists are separate rather than one grown list: a name from the wrong version means the
+ * report is not what it claims to be.
+ */
+export const AG_UI_SIGNALS_V2 = [
+  'messages',
+  'status',
+  'error',
+  'toolCalls',
+  'state',
+  'interrupts',
+  'subagents',
+  'plan',
+  'decisions',
+  'usage',
+  'decision',
+  'inputBlocked',
+  'clientTools',
+] as const;
+
 export type LangGraphSignal = (typeof LANGGRAPH_SIGNALS)[number];
 export type AgUiSignal = (typeof AG_UI_SIGNALS)[number];
 export type ThreadplaneAdapter = 'langgraph' | 'ag-ui';
 
+/**
+ * Which vocabulary a report uses. The other six fields and every limit are the same in both. This
+ * is the report's own version: the messages that carry a report have a `v` of their own.
+ */
+export type ThreadplaneReportVersion = 1 | 2;
+
 export interface ThreadplaneDevtoolsReport {
-  v: 1;
+  v: ThreadplaneReportVersion;
   /** Random per agent instance, 1–64 chars. Shown only as a grouping key. */
   agent: string;
   adapter: ThreadplaneAdapter;
@@ -67,7 +95,7 @@ export interface ThreadplaneDevtoolsReport {
   seq: number;
   /** The protocol event name, or a pseudo-event label (`run:start`, `reset`, …), 1–128 chars. */
   eventType: string;
-  /** Distinct names from `adapter`'s vocabulary, in write order, 1–32 of them. */
+  /** Distinct names from the vocabulary of `v` and `adapter`, in the order reported, 1–32 of them. */
   wrote: string[];
   /** `performance.now()` in the dispatching document — the same clock the capture stamps frames with. */
   tMs: number;
@@ -90,12 +118,21 @@ const REPORT_KEYS: ReadonlySet<PropertyKey> = new Set([
 
 /**
  * `Set`s rather than an `in` check or an object lookup, so a name like `constructor` or
- * `__proto__` can never match by way of a prototype.
+ * `__proto__` can never match by way of a prototype. A `Set` also keeps its order, which is the
+ * row order.
  */
-const VOCABULARY: Readonly<Record<ThreadplaneAdapter, ReadonlySet<string>>> = {
-  langgraph: new Set<string>(LANGGRAPH_SIGNALS),
-  'ag-ui': new Set<string>(AG_UI_SIGNALS),
+const LANGGRAPH_NAMES: ReadonlySet<string> = new Set(LANGGRAPH_SIGNALS);
+const VOCABULARY: Readonly<
+  Record<ThreadplaneReportVersion, Readonly<Record<ThreadplaneAdapter, ReadonlySet<string>>>>
+> = {
+  1: { langgraph: LANGGRAPH_NAMES, 'ag-ui': new Set(AG_UI_SIGNALS) },
+  2: { langgraph: LANGGRAPH_NAMES, 'ag-ui': new Set(AG_UI_SIGNALS_V2) },
 };
+
+/** The names a report of this version and adapter may carry, in the panel's row order. */
+export function signalVocabulary(v: ThreadplaneReportVersion, adapter: ThreadplaneAdapter): readonly string[] {
+  return [...VOCABULARY[v][adapter]];
+}
 
 /** Own-property check that does not go through the value's own `hasOwnProperty`. */
 const hasOwn = (value: object, key: PropertyKey): boolean =>
@@ -131,7 +168,9 @@ function check(value: unknown): boolean {
   for (const key of keys) if (!REPORT_KEYS.has(key)) return false;
 
   const report = value as Record<string, unknown>;
-  if (report['v'] !== 1) return false;
+  // Compared, not looked up: `[2]` or `'2'` would find version 2's entry as a key.
+  const v = report['v'];
+  if (v !== 1 && v !== 2) return false;
   if (!isBoundedString(report['agent'], MAX_AGENT_LENGTH)) return false;
   const adapter = report['adapter'];
   if (adapter !== 'langgraph' && adapter !== 'ag-ui') return false;
@@ -140,16 +179,16 @@ function check(value: unknown): boolean {
   if (!isBoundedString(report['eventType'], MAX_EVENT_TYPE_LENGTH)) return false;
   const tMs = report['tMs'];
   if (typeof tMs !== 'number' || !Number.isFinite(tMs) || tMs < 0) return false;
-  return isWrote(report['wrote'], VOCABULARY[adapter]);
+  return isWrote(report['wrote'], VOCABULARY[v][adapter]);
 }
 
 /**
  * Shape guard for a report from anywhere untrusted — the page's `CustomEvent`, a relayed message,
  * a session-storage mirror.
  *
- * Own-property strict with the EXACT key set, each name in its own adapter's vocabulary, every
- * limit enforced. It cannot throw: a hostile value may carry a throwing getter or be a `Proxy`
- * with hostile traps, and every caller is a listener that must survive one.
+ * Own-property strict with the EXACT key set, each name in the vocabulary of its own version and
+ * adapter, every limit enforced. It cannot throw: a hostile value may carry a throwing getter or be
+ * a `Proxy` with hostile traps, and every caller is a listener that must survive one.
  *
  * Proving the shape does not prove a second read returns the same thing — a getter can answer
  * differently each time. A caller holding the page's own object therefore copies it with `cloneReport`
@@ -177,7 +216,7 @@ export function cloneReport(report: ThreadplaneDevtoolsReport): ThreadplaneDevto
   const length = Math.min(source.length, MAX_WROTE + 1);
   for (let index = 0; index < length; index += 1) wrote.push(source[index] as string);
   return {
-    v: 1,
+    v: report.v,
     agent: report.agent,
     adapter: report.adapter,
     seq: report.seq,

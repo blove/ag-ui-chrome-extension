@@ -985,6 +985,14 @@ describe('live session — Threadplane devtools reports (G5, G6)', () => {
     expect(state.signals.droppedBefore).toBe(1);
   });
 
+  it('keeps v2 reports unchanged, from the snapshot and from an append', () => {
+    const v2 = (seq: number): ThreadplaneDevtoolsReport => ({ ...signal(seq), v: 2, wrote: ['interrupts', 'subagents'] });
+    const session = createLiveSession();
+    let state = session.apply(initialPanelState(), snapshotWith([signal(1), v2(2)]));
+    state = session.apply(state, { kind: 'append', records: [], signals: { reports: [v2(3)], droppedBefore: 0 } });
+    expect(state.signals.reports).toEqual([signal(1), v2(2), v2(3)]);
+  });
+
   it('leaves the reports alone on an append that carries none', () => {
     const session = createLiveSession();
     let state = session.apply(initialPanelState(), snapshotWith([signal(1)], 2));
