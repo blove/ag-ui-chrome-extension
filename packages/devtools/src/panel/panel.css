@@ -236,10 +236,15 @@ th {
   font-weight: 600;
 }
 
-/* For every control with no focus rule of its own. The browser's default ring is blue. */
+/*
+ * For every control with no focus rule of its own. The browser's default ring is blue. A box that
+ * scrolls to a focused control stops at the control's edge, which cuts off the ring, so the margin asks
+ * for the ring's width as well.
+ */
 :focus-visible {
   outline: 2px solid var(--agui-focus);
   outline-offset: 2px;
+  scroll-margin: 4px;
 }
 
 /* The browser's own grey is the same in both themes, and too faint on the dark ground. */
@@ -397,12 +402,12 @@ input[type='checkbox'] {
   color: var(--agui-fg-muted);
 }
 
+/* No height of its own: the list sets it, and scrolls to an option by counting rows of that height. */
 .agui-run-option {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 100%;
   box-sizing: border-box;
   padding: 0 6px;
   font: inherit;
@@ -416,6 +421,12 @@ input[type='checkbox'] {
 
 .agui-run-option:hover {
   background: var(--agui-hover);
+}
+
+/* Inside, because the list clips at its edges. */
+.agui-run-option:focus-visible {
+  outline: 2px solid var(--agui-focus);
+  outline-offset: -2px;
 }
 
 /*
@@ -1629,6 +1640,12 @@ code {
   background: var(--agui-row-hover);
 }
 
+/* Inside, because a tree fills the box it is in, and a box that scrolls clips a ring drawn outside. */
+.agui-json-node__toggle:focus-visible {
+  outline: 2px solid var(--agui-focus);
+  outline-offset: -2px;
+}
+
 .agui-json-node__caret {
   width: 10px;
   flex: none;
@@ -2104,6 +2121,14 @@ code {
    the focus ring, and it goes around this instead of replacing it. */
 .agui-scrub__tick[aria-checked='true'] {
   box-shadow: 0 0 0 2px var(--agui-accent);
+}
+
+/* Forced colours drop every shadow, and with it the mark above. Stated before the focus ring's rule, which
+   has the same weight, so a focused tick still draws the ring. */
+@media (forced-colors: active) {
+  .agui-scrub__tick[aria-checked='true'] {
+    outline: 2px solid Highlight;
+  }
 }
 
 /* Above the next tick, which would otherwise be painted over the ring. */
@@ -2688,7 +2713,9 @@ code {
 
 .agui-ui__main {
   min-width: 0;
-  padding-bottom: 16px;
+  /* Four pixels wider than its column on each side, so that a focus ring at either edge is not clipped. */
+  margin: 0 -4px;
+  padding: 0 4px 16px;
   overflow-y: auto;
 }
 
