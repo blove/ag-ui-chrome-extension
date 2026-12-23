@@ -45,6 +45,7 @@ import { chromium } from 'playwright';
 import {
   HARNESS_INSPECTED_ORIGIN,
   importFixture,
+  loadPanelFonts,
   openPanel,
   PANEL_PATH,
   SIGNALS_INSPECTED_ORIGIN,
@@ -70,6 +71,41 @@ function seqsOf(page: Page, selector: string): Promise<number[]> {
   );
 }
 
+/**
+ * The panel's text is drawn with the bundled fonts, not only styled with their names.
+ *
+ * Asked of the renderer, because nothing on the page can tell: `getComputedStyle` reports the stack
+ * whichever font won, and `document.fonts.check()` is true for a family that does not exist. A font
+ * that fails to load leaves a panel that looks fine in the system's font.
+ *
+ * Reads the empty state, whose heading is in one family and whose `<code>` is in the other.
+ */
+async function checkFontsRender(page: Page, where: string): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument');
+    for (const [selector, family] of [
+      ['.agui-empty__title', 'Archivo'],
+      ['.agui-empty__detail code', 'JetBrains Mono'],
+    ] as const) {
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      if (nodeId === 0) {
+        fail(`no ${selector} at ${where}, so the ${family} text could not be checked.`);
+        continue;
+      }
+      const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+      if (fonts.length === 0 || !fonts.every((f) => f.isCustomFont && f.familyName.startsWith(family))) {
+        const drawn = fonts.map((f) => `${f.familyName}${f.isCustomFont ? '' : ' (system)'}`);
+        fail(`${selector} is drawn in ${drawn.join(', ') || 'no font'} at ${where}, not the bundled ${family}.`);
+      }
+    }
+  } finally {
+    await cdp.detach();
+  }
+}
+
 /* -------------------------------------------------------------------------- */
 /* Phase 1 — is the panel painted at all, and does it follow the theme?        */
 /* -------------------------------------------------------------------------- */
@@ -90,6 +126,7 @@ async function checkPaint(browser: Browser, origin: string, htmlMentionsCss: boo
     });
 
     await session.page.screenshot({ path: join(outDir, `panel-${scheme}.png`), fullPage: true });
+    await checkFontsRender(session.page, `the ${scheme} scheme`);
 
     if (session.errors.length > 0) {
       fail(`panel logged errors in ${scheme} scheme: ${session.errors.join(' | ')}`);
@@ -2352,6 +2389,8 @@ async function checkExportInExtension(): Promise<void> {
 
     await page.goto(`chrome-extension://${extensionId}/src/panel/panel.html`);
     await page.waitForSelector('.agui-app');
+    await loadPanelFonts(page);
+    await checkFontsRender(page, 'the extension origin');
     await importFixture(page, join(fixtureDir, 'happy-run.agui.jsonl'));
 
     await checkExportSurfaces(page, 'the extension origin', 'extension');

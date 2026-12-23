@@ -265,7 +265,7 @@ export function RunSelector({ store }: RunSelectorProps): JSX.Element {
                       data-active={index === active}
                       onClick={() => choose(null)}
                     >
-                      <span class="agui-run-option__id">All runs</span>
+                      <span class="agui-run-option__all">All runs</span>
                       <span class="agui-run-option__meta">
                         {`${state.runs.length} ${state.runs.length === 1 ? 'run' : 'runs'}`}
                       </span>

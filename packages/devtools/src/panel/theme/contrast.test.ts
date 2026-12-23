@@ -132,7 +132,7 @@ test('the ratio is the WCAG one', () => {
 
 test('every --agui colour is a reference to a token', () => {
   for (const theme of ['light', 'dark'] as const) {
-    const colours = [...rootBlock(panelRules, theme)].filter(([name]) => name.startsWith('--agui-'));
+    const colours = [...rootBlock(panelRules, theme)].filter(([name]) => /^--agui-(?!font-)/.test(name));
     expect(colours.length).toBeGreaterThan(0);
     for (const [name, value] of colours) expect(value, name).toMatch(/^var\(--tp-[\w-]+\)$/);
   }

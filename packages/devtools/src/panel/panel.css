@@ -17,8 +17,75 @@
 
 @import './theme/threadplane-tokens.css';
 
+/*
+ * The fonts ship with the extension: the panel makes no request of its own, so a remote font is not an
+ * option. Only the Latin files do, and the range is the packages' own for them. It sends a character
+ * they lack to the next font in the stack one glyph at a time, so a message in another script is still
+ * readable. The OFL licences are in `public/fonts/`.
+ *
+ * Archivo 500 is in the design's type scale and no rule asks for it yet. A browser loads a face only
+ * when text needs it, so until then it costs package size and nothing else.
+ */
+@font-face {
+  font-family: Archivo;
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/archivo/files/archivo-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: Archivo;
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/archivo/files/archivo-latin-500-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: Archivo;
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/archivo/files/archivo-latin-600-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
   color-scheme: light dark;
+
+  /*
+   * The interface, and what the wire said: event types, ids and values. The mono stack names system
+   * fonts because the bundled file is Latin only, and headless Chromium's `monospace` draws Cyrillic
+   * in a serif.
+   */
+  --agui-font-ui: Archivo, system-ui, sans-serif;
+  --agui-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Grounds: the panel itself, and the chrome bands on it. */
   --agui-bg: var(--tp-canvas);
@@ -150,10 +217,24 @@ body {
 }
 
 body {
-  /* Match the DevTools UI font stack so the panel does not read as a foreign document. */
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--agui-font-ui);
+  /* JetBrains Mono joins pairs such as `--`, `!=` and `->` into one glyph. The panel shows the
+     characters that were on the wire. */
+  font-variant-ligatures: none;
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* The browser's own bold is 700, a weight that does not ship. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+strong,
+th {
+  font-weight: 600;
 }
 
 /* For every control with no focus rule of its own. The browser's default ring is blue. */
@@ -284,7 +365,8 @@ input[type='checkbox'] {
   position: absolute;
   z-index: 10;
   top: calc(100% + 2px);
-  left: 0;
+  /* The trigger ends at the panel's right edge, so the popup, which is wider, opens leftwards. */
+  right: 0;
   width: 320px;
   max-width: 90vw;
   padding: 6px;
@@ -349,9 +431,13 @@ input[type='checkbox'] {
   box-shadow: inset 2px 0 0 var(--agui-accent);
 }
 
+.agui-run-option__all,
 .agui-run-option__id {
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+}
+
+.agui-run-option__id {
+  font-family: var(--agui-font-mono);
 }
 
 .agui-run-option__meta {
@@ -533,7 +619,7 @@ input[type='checkbox'] {
 }
 
 .agui-issue-badge__flag {
-  font-size: 10px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -624,6 +710,7 @@ input[type='checkbox'] {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-family: var(--agui-font-mono);
   font-weight: 600;
 }
 
@@ -760,7 +847,7 @@ input[type='checkbox'] {
 }
 
 .agui-detail__severity {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 11px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -782,6 +869,11 @@ li[data-severity='warning'] .agui-detail__severity {
   margin: 6px 0 0;
 }
 
+/* The event's own fields. A verdict's fields hold prose, so they stay in the interface font. */
+.agui-detail__payload dd {
+  font-family: var(--agui-font-mono);
+}
+
 /* `display: contents` lets the dt/dd wrapper carry the key without breaking the grid. */
 .agui-detail__field {
   display: contents;
@@ -800,7 +892,7 @@ li[data-severity='warning'] .agui-detail__severity {
 .agui-detail__json {
   margin: 0;
   overflow-x: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--agui-font-mono);
   white-space: pre-wrap;
 }
 
@@ -1087,7 +1179,7 @@ li[data-severity='warning'] .agui-detail__severity {
   max-height: 12em;
   overflow-y: auto;
   color: var(--agui-fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
 }
 
 /* --- Capture banner (P11, design §5) -------------------------------------
@@ -1123,7 +1215,7 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-banner code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
 }
 
 .agui-banner__action {
@@ -1215,7 +1307,7 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-session__agent-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   color: var(--agui-fg);
 }
 
@@ -1244,7 +1336,7 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-session__note code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
 }
 
 /* --- App shell -----------------------------------------------------------
@@ -1365,7 +1457,7 @@ li[data-severity='warning'] .agui-detail__severity {
  * the only place `<code>` appears with no ancestor of its own.
  */
 code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 0.95em;
 }
 
@@ -1484,7 +1576,7 @@ code {
  * ------------------------------------------------------------------------- */
 
 .agui-json-tree {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   line-height: 1.6;
   /* A wire value has no width limit. It wraps rather than pushing the pane wide,
@@ -1602,7 +1694,7 @@ code {
 }
 
 .agui-messages__run-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
 }
 
 .agui-messages__run-thread {
@@ -1669,7 +1761,7 @@ code {
 .agui-tool__id,
 .agui-tool__parent {
   color: var(--agui-fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
 }
 
@@ -1748,7 +1840,7 @@ code {
   padding: 4px 6px;
   border-radius: 3px;
   background: var(--agui-surface);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1828,7 +1920,7 @@ code {
 .agui-tool__error {
   margin: 4px 0 0;
   color: var(--agui-severity-error);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
 }
 
@@ -1897,7 +1989,7 @@ code {
 }
 
 .agui-state__run-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
 }
 
 .agui-state__run-thread,
@@ -1972,7 +2064,7 @@ code {
   color: var(--agui-fg-muted);
   font: inherit;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
   cursor: pointer;
 }
@@ -2051,7 +2143,7 @@ code {
 .agui-state__frame-seq,
 .agui-state__frame-time {
   color: var(--agui-fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
 }
 
@@ -2131,7 +2223,7 @@ code {
 .agui-op__path,
 .agui-op__from {
   color: var(--agui-json-key);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
@@ -2146,7 +2238,7 @@ code {
   padding: 4px 6px;
   border-radius: 3px;
   background: var(--agui-bg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2208,11 +2300,14 @@ code {
 }
 
 .agui-runs__table {
-  --agui-runs-columns: minmax(110px, 1.6fr) minmax(90px, 1.2fr) minmax(90px, 1.2fr) 92px 96px 96px
-    72px 72px;
+  --agui-runs-columns: minmax(110px, 1.6fr) minmax(90px, 1.2fr) minmax(90px, 1.2fr) 92px 80px 80px
+    64px 64px;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  /* Never narrower than the columns, so in a narrow panel the tab scrolls sideways to the last one.
+     The rows are clipped at the table's own width. */
+  min-width: min-content;
   min-height: 0;
 }
 
@@ -2309,13 +2404,20 @@ code {
 .agui-runs__cell[data-known='false'] {
   color: var(--agui-fg-muted);
   font-style: italic;
+  /* The slant carries the last letter past the box, and `hidden` would cut it off. */
+  overflow: clip;
+  overflow-clip-margin: 2px;
+}
+
+.agui-runs__cell[data-column='thread'][data-known='true'] {
+  font-family: var(--agui-font-mono);
 }
 
 .agui-runs__cell[data-column='run'] {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
 }
 
 .agui-runs__run-id {
@@ -2332,7 +2434,7 @@ code {
   background: var(--agui-severity-info-bg);
   color: var(--agui-severity-info);
   font-family: inherit;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 /* An outcome is not a neutral label: `error` and `aborted` are how a run went wrong, and
@@ -2440,7 +2542,7 @@ code {
   border-right: 1px solid var(--agui-border);
   background: var(--agui-surface);
   color: var(--agui-fg);
-  font-weight: 500;
+  font-weight: 400;
   text-align: left;
   white-space: nowrap;
 }
@@ -2454,7 +2556,7 @@ code {
 
 .agui-signals__rowhead {
   height: 18px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
 }
 
@@ -2483,7 +2585,7 @@ code {
   background: transparent;
   color: var(--agui-fg-muted);
   font: inherit;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   line-height: 18px;
   white-space: nowrap;
@@ -2620,7 +2722,7 @@ code {
 .agui-ui__id,
 .agui-ui__type,
 .agui-ui__catalog-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
 }
 
@@ -2657,7 +2759,7 @@ code {
   padding: 0 5px;
   border: 1px solid currentcolor;
   border-radius: 8px;
-  font-size: 10px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
@@ -2901,7 +3003,7 @@ code {
   width: 100%;
   margin-top: 4px;
   padding: 6px 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   line-height: 1.45;
   resize: vertical;

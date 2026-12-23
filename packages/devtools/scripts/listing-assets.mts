@@ -57,7 +57,7 @@ import { chromium } from 'playwright';
 // and a sixth group added to §11 makes shot 5's gate expect six without anyone remembering to.
 import { ALL_REDACTION_GROUPS } from '../src/core/jsonl/redact';
 import type { Session } from './panel-harness';
-import { importFixture, openPanel, PANEL_PATH, startServer } from './panel-harness';
+import { importFixture, loadPanelFonts, openPanel, PANEL_PATH, startServer } from './panel-harness';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = process.env.PANEL_DIST ?? join(packageRoot, 'dist');
@@ -530,6 +530,8 @@ async function shoot(browser: Browser, origin: string, shot: Shot): Promise<void
 
     const panel = page.frameLocator('iframe.frame__panel');
     await panel.locator('.agui-app, .agui-drop').first().waitFor({ timeout: 10_000 });
+    // `openPanel` loaded the frame's document; the panel's iframe did not exist yet.
+    await loadPanelFonts(page);
     await importFixture(panel, join(fixturesDir, shot.fixture));
     await shot.drive(panel);
 

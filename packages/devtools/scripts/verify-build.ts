@@ -33,6 +33,7 @@
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import manifestConfig from '../manifest.config';
@@ -444,6 +445,139 @@ function checkIconsAreFresh(): void {
   }
 }
 
+/* -------------------------------------------------------------------------- */
+/* Fonts                                                                       */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The faces the panel ships, stated here rather than read from `panel.css`: a rule deleted there
+ * would otherwise take its own check with it, and the browser would fake the missing weight without
+ * a word. Only the Latin files ship; other scripts fall back to the system's fonts.
+ */
+const FONTS = [
+  { family: 'Archivo', slug: 'archivo', weights: ['400', '500', '600'] },
+  { family: 'JetBrains Mono', slug: 'jetbrains-mono', weights: ['400', '600'] },
+] as const;
+
+/** Fetching either host would tell a third party that this browser has the panel open (§11). */
+const REMOTE_FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
+
+const requireFromPackage = createRequire(join(packageRoot, 'package.json'));
+
+/** One `@font-face` rule in a built stylesheet. */
+interface FontFace {
+  family: string | undefined;
+  weight: string;
+  unicodeRange: string | undefined;
+  /** Each `url()`, as a path under `dist/`, or the URL itself when it is not a local one. */
+  files: string[];
+}
+
+function readFontFaces(cssFile: string): FontFace[] {
+  const css = readFileSync(join(distDir, cssFile), 'utf8');
+  return [...css.matchAll(/@font-face\s*\{([^}]*)\}/g)].map(([, body = '']) => {
+    const value = (name: string): string | undefined =>
+      new RegExp(`(?:^|;)\\s*${name}\\s*:\\s*([^;]+)`).exec(body)?.[1]?.trim();
+    return {
+      family: value('font-family')?.replace(/["']/g, ''),
+      // `normal` is the default, and a minifier may drop or reword it.
+      weight: (value('font-weight') ?? '400').replace('normal', '400'),
+      unicodeRange: value('unicode-range'),
+      files: [...body.matchAll(/url\(\s*["']?([^"')]+)["']?\s*\)/g)].map(([, url = '']) =>
+        /^[a-z][a-z\d+.-]*:|^\/\//i.test(url)
+          ? url
+          : url.startsWith('/')
+            ? url.slice(1)
+            : posix.normalize(posix.join(posix.dirname(cssFile), url)),
+      ),
+    };
+  });
+}
+
+/**
+ * The fonts are in the build, are the right ones, and came with their licences.
+ *
+ * A font that fails to load does not look broken. The panel falls back to the system stack, so a
+ * missing file, a wrong weight or an unlicensed copy all pass a glance and every other gate. Each
+ * file is compared with the package's own bytes, because a file name only says what it was called.
+ */
+function checkFonts(): void {
+  const distFiles = listDistFiles();
+  const faces = distFiles.filter((file) => file.endsWith('.css')).flatMap(readFontFaces);
+  const used = new Set<string>();
+
+  for (const { family, slug, weights } of FONTS) {
+    for (const weight of weights) {
+      const name = `${family} ${weight}`;
+      const matching = faces.filter((face) => face.family === family && face.weight === weight);
+      const [face] = matching;
+      if (face === undefined || matching.length > 1) {
+        fail(
+          'bundled font',
+          `dist/ has ${String(matching.length)} @font-face rules for ${name}; expected one.`,
+        );
+        continue;
+      }
+      if (face.unicodeRange === undefined) {
+        fail(
+          'bundled font',
+          `the @font-face rule for ${name} has no unicode-range. The file is the Latin subset, ` +
+            'and the range is what says so.',
+        );
+      }
+      const [file] = face.files;
+      if (file === undefined || face.files.length > 1 || !distFiles.includes(file)) {
+        fail(
+          'bundled font',
+          `the @font-face rule for ${name} loads ${face.files.join(', ') || 'nothing'}; expected ` +
+            'one file in dist/.',
+        );
+        continue;
+      }
+      used.add(file);
+      const source = `@fontsource/${slug}/files/${slug}-latin-${weight}-normal.woff2`;
+      if (!readFileSync(join(distDir, file)).equals(readFileSync(requireFromPackage.resolve(source)))) {
+        fail('bundled font', `dist/${file}, loaded for ${name}, is not ${source}.`);
+      }
+    }
+
+    // The OFL lets the fonts ship inside other software only with the licence text beside them.
+    const licence = `fonts/LICENSE-${family.replace(/ /g, '')}.txt`;
+    const licenceSource = `@fontsource/${slug}/LICENSE`;
+    if (!distFiles.includes(licence)) {
+      fail('font licence', `dist/${licence} is missing. Copy it from ${licenceSource} to public/.`);
+    } else if (
+      !readFileSync(join(distDir, licence)).equals(
+        readFileSync(requireFromPackage.resolve(licenceSource)),
+      )
+    ) {
+      fail('font licence', `dist/${licence} differs from ${licenceSource}. Copy it again.`);
+    }
+  }
+
+  const stray = distFiles.filter((file) => /\.(?:woff2?|ttf|otf)$/.test(file) && !used.has(file));
+  if (stray.length > 0) {
+    fail(
+      'bundled font',
+      `dist/ has font files that no expected face loads: ${stray.join(', ')}. ` +
+        'Remove them, or add the face to FONTS in scripts/verify-build.ts.',
+    );
+  }
+
+  for (const file of distFiles) {
+    const bytes = readFileSync(join(distDir, file));
+    for (const host of REMOTE_FONT_HOSTS) {
+      if (bytes.includes(host)) {
+        fail(
+          'remote font',
+          `dist/${file} mentions ${host}. The panel makes no request of its own (§11); fonts are ` +
+            'bundled.',
+        );
+      }
+    }
+  }
+}
+
 function readPackageVersion(path: string): string | undefined {
   return asString(asRecord(JSON.parse(readFileSync(path, 'utf8')) as unknown)?.version);
 }
@@ -683,6 +817,7 @@ function main(): void {
 
   checkIcons(distManifest);
   checkIconsAreFresh();
+  checkFonts();
 
   for (const html of ['src/panel/panel.html', 'src/panel/devtools.html']) {
     if (!existsSync(join(distDir, html))) {
