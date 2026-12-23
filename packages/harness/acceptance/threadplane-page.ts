@@ -1,63 +1,57 @@
 /**
  * Browser entry for the Threadplane acceptance check — bundled by `threadplane.ts` against a REAL
- * Threadplane build (`dist/libs/{chat,ag-ui,langgraph}`), never against this repo.
+ * Threadplane build (`dist/libs/{angular,ag-ui,langgraph,core}`), never against this repo.
  *
- * Runs one AG-UI run (`toAgent(new FakeAgent(...))`) and one LangGraph run (`provideAgent` +
- * `injectAgent` over a `MockAgentTransport`, in an application injector made by
- * `createApplication`), in Angular's default development mode. Every `threadplane:devtools` report
- * the libraries dispatch is collected by this page's own listener into `window.__TP_REPORTS__`, so
- * the node side can compare what was dispatched with what the extension's worker holds.
+ * Every agent here is written as Threadplane's docs tell an app to write one: `provideAgent` with an
+ * async `createSession` that spreads the context it is given. Nothing on this page mentions the
+ * development tools, because an app does not either: the spread is what carries them, in Angular's
+ * default development mode, and that is what this check has to prove.
  *
- * Then, for the run simulator (§14.4), it builds two more agents that talk to REAL network
- * transports — a LangGraph agent on `provideAgent({ apiUrl })` (the SDK's fetch transport) and an
- * AG-UI agent on `toAgent(new HttpAgent({ url }))` — both pointed at this page's own server under
- * `/langgraph` and `/agui`, which answer nothing useful. The node side drives them through
- * `window.__TP_SIM__`: a scripted run must reach the app without a single request to either path.
+ * It runs one AG-UI agent (over a `FakeAgent`) and one LangGraph agent (over a
+ * `MockAgentTransport`). Each runs once on one thread, switches to another and runs again, which
+ * replaces the session under the agent. Every `threadplane:devtools` report the libraries dispatch
+ * is collected by this page's own listener, so the node side can compare what was dispatched with
+ * what the extension's worker holds.
+ *
+ * Then, for the run simulator (§14.4), it builds two more agents on REAL network transports — a
+ * LangGraph session on `apiUrl` and an AG-UI session on `url` — both pointed at this page's own
+ * server under `/langgraph` and `/agui`, which answer nothing useful. The node side drives them
+ * through `window.__TP_SIM__`: a scripted run must reach the app without a single request to either
+ * path. They start with no thread, as a new conversation does.
  *
  * Not in `tsconfig.json`'s include: `@threadplane/*` resolves only through the bundler's aliases.
  */
-// Partially compiled (ng-packagr) declarations are linked at runtime by the JIT compiler.
-import '@angular/compiler';
-import { runInInjectionContext } from '@angular/core';
+import { runInInjectionContext, type Provider } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
-import { EventType, HttpAgent, type BaseEvent } from '@ag-ui/client';
-import { FakeAgent, toAgent } from '@threadplane/ag-ui';
-import { MockAgentTransport, injectAgent, provideAgent } from '@threadplane/langgraph';
+import { EventType, type BaseEvent } from '@ag-ui/client';
+import { FakeAgent, createSession as createAgUiSession, type Session } from '@threadplane/ag-ui';
+import { createAgentRef, injectAgent, provideAgent, type Agent, type AgentRef, type AgentSessionLike } from '@threadplane/angular';
+import { MockAgentTransport, createSession as createLangGraphSession, type LangGraphSession } from '@threadplane/langgraph';
 
-/** What the node side reads of a simulator agent: plain data only. */
-interface SimSnapshot {
-  status: string;
-  interrupt: unknown;
-  error: string | null;
-  messages: string[];
+import { finish, recordReports, simDriver, until, type SimAdapter, type SimTarget } from './page-support';
+
+const w = recordReports();
+
+const AG_UI = createAgentRef<Session>('ag-ui');
+const LANGGRAPH = createAgentRef<LangGraphSession>('langgraph');
+
+async function agentFrom<T extends AgentSessionLike>(ref: AgentRef<T>, providers: Provider[]): Promise<Agent<T>> {
+  const app = await createApplication({ providers });
+  return runInInjectionContext(app.injector, () => injectAgent(ref));
 }
 
-/** The slice of Threadplane's `Agent` the simulator phase touches, on both adapters. */
-interface SimAgent {
-  submit(input: unknown): Promise<unknown>;
-  status(): unknown;
-  interrupt?: () => unknown;
-  error(): unknown;
-  messages(): unknown[];
+/** Moves `agent` to `to` and waits until the session for it has replaced the old one. */
+async function switchThread(
+  adapter: SimAdapter,
+  agent: Pick<Agent, 'threadId' | 'switchThread' | 'sessionEpoch' | 'isThreadLoading'>,
+  to: string,
+  servedThreads: (string | null)[],
+): Promise<void> {
+  const epoch = agent.sessionEpoch();
+  w.__TP_SWITCHES__.push({ adapter, from: agent.threadId(), to, reportsBefore: w.__TP_REPORTS__.length, servedThreads });
+  agent.switchThread(to);
+  await until(`${adapter} to reach ${to}`, () => agent.sessionEpoch() === epoch + 1 && !agent.isThreadLoading());
 }
-
-type SimAdapter = 'langgraph' | 'ag-ui';
-
-interface TpWindow extends Window {
-  __TP_REPORTS__: unknown[];
-  __TP_DONE__?: boolean;
-  __TP_ERROR__?: string;
-  __TP_SIM__?: {
-    submit(adapter: SimAdapter, input: unknown): Promise<SimSnapshot & { threw: string | null }>;
-    read(adapter: SimAdapter): SimSnapshot;
-  };
-}
-const w = window as unknown as TpWindow;
-w.__TP_REPORTS__ = [];
-window.addEventListener('threadplane:devtools', (event) => {
-  // A structured copy, so later mutation (there should be none) cannot change what was recorded.
-  w.__TP_REPORTS__.push(JSON.parse(JSON.stringify((event as CustomEvent).detail)));
-});
 
 async function runAgUi(): Promise<void> {
   const events = [
@@ -71,97 +65,93 @@ async function runAgUi(): Promise<void> {
     { type: EventType.TOOL_CALL_END, toolCallId: 't1' },
     { type: EventType.CUSTOM, name: 'progress', value: { step: 1 } },
   ] as BaseEvent[];
-  const agent = toAgent(new FakeAgent({ delayMs: 0, script: [{ when: 'initial', events }] }));
+  const servedThreads: (string | null)[] = [];
+  class RecordingAgent extends FakeAgent {
+    override run(input: Parameters<FakeAgent['run']>[0]): ReturnType<FakeAgent['run']> {
+      servedThreads.push(input.threadId);
+      return super.run(input);
+    }
+  }
+  const agent = await agentFrom(AG_UI, provideAgent(AG_UI, {
+    threadId: 'ag-ui-thread-1',
+    createSession: async (context) =>
+      createAgUiSession({
+        ...context,
+        agent: new RecordingAgent({ delayMs: 0, script: [{ when: 'initial', events }] }),
+      }),
+  }));
   await agent.submit({ message: 'hi' });
+  await switchThread('ag-ui', agent, 'ag-ui-thread-2', servedThreads);
+  await agent.submit({ message: 'hi again' });
 }
 
 async function runLangGraph(): Promise<void> {
   const transport = new MockAgentTransport();
-  const app = await createApplication({
-    providers: [provideAgent({ assistantId: 'test', transport, throttle: 0 })],
-  });
-  const agent = runInInjectionContext(app.injector, () => injectAgent());
-  const run = agent.submit({ message: 'hi' });
-  await transport.flush();
-  await transport.emit([
-    {
-      type: 'messages',
-      messages: [{ id: 'ai-1', type: 'ai', content: 'hel' }],
-      messageMetadata: { langgraph_node: 'model' },
-    },
-  ] as never);
-  await transport.emit([
-    {
-      type: 'values',
-      data: {
-        messages: [
-          { id: 'h-1', type: 'human', content: 'hi' },
-          { id: 'ai-1', type: 'ai', content: 'hello' },
-        ],
-        topic: 'greeting',
+  const servedThreads: (string | null)[] = [];
+  const agent = await agentFrom(LANGGRAPH, provideAgent(LANGGRAPH, {
+    threadId: 'langgraph-thread-1',
+    createSession: async (context) => createLangGraphSession({ ...context, assistantId: 'test', transport }),
+  }));
+  const run = async (text: string): Promise<void> => {
+    // The session reads the thread's saved history first; a run waits for nothing after that.
+    await until('the thread to load', () => !agent.isThreadLoading());
+    const outcome = agent.submit({ message: text });
+    await until('the run to open', () => transport.isStreaming());
+    servedThreads.push(transport.streams.at(-1)?.threadId ?? null);
+    await transport.emit([
+      {
+        type: 'messages',
+        messages: [{ id: 'ai-1', type: 'ai', content: 'hel' }],
+        messageMetadata: { langgraph_node: 'model' },
       },
-    },
-  ] as never);
-  await transport.emit([{ type: 'updates', data: { topic: 'farewell' } }] as never);
-  await transport.emit([{ type: 'custom', data: { name: 'progress', data: { step: 1 } } }] as never);
-  await transport.close();
-  await run;
-}
-
-function plain(value: unknown): unknown {
-  return value === undefined ? null : (JSON.parse(JSON.stringify(value)) as unknown);
-}
-
-function snapshot(agent: SimAgent): SimSnapshot {
-  const error = agent.error();
-  return {
-    status: String(agent.status()),
-    interrupt: plain(agent.interrupt?.()),
-    error: error === undefined || error === null ? null : String((error as { message?: unknown }).message ?? error),
-    messages: agent.messages().map((message) => {
-      const content = (message as { content?: unknown }).content;
-      return typeof content === 'string' ? content : JSON.stringify(content);
-    }),
+    ] as never);
+    await transport.emit([{ type: 'custom', data: { name: 'progress', data: { step: 1 } } }] as never);
+    await transport.emit([{ type: 'updates', data: { model: { topic: 'greeting' } } }] as never);
+    await transport.emit([
+      {
+        type: 'values',
+        data: {
+          messages: [
+            { id: 'h-1', type: 'human', content: text },
+            { id: 'ai-1', type: 'ai', content: 'hello' },
+          ],
+          topic: 'greeting',
+        },
+      },
+    ] as never);
+    await transport.close();
+    const settled = await outcome;
+    if (settled !== 'success') throw new Error(`the LangGraph run settled ${settled}: ${agent.error()?.message ?? ''}`);
   };
+  await run('hi');
+  await switchThread('langgraph', agent, 'langgraph-thread-2', servedThreads);
+  await run('hi again');
 }
 
 /** The simulator phase's agents, on real network transports aimed at this page's own server. */
 async function simulatorAgents(): Promise<void> {
-  const app = await createApplication({
-    providers: [provideAgent({ assistantId: 'sim', apiUrl: `${location.origin}/langgraph`, throttle: 0 })],
+  const langgraph = await agentFrom(LANGGRAPH, provideAgent(LANGGRAPH, {
+    createSession: async (context) =>
+      createLangGraphSession({ ...context, assistantId: 'sim', apiUrl: `${location.origin}/langgraph` }),
+  }));
+  const agUi = await agentFrom(AG_UI, provideAgent(AG_UI, {
+    createSession: async (context) => createAgUiSession({ ...context, url: `${location.origin}/agui` }),
+  }));
+  const target = (agent: typeof langgraph | typeof agUi): SimTarget => ({
+    submit: (message) => agent.submit({ message }),
+    resume: (responses) => agent.resume(responses as Parameters<typeof agent.resume>[0]),
+    read: () => ({
+      status: agent.status(),
+      interrupts: agent.interrupts(),
+      error: agent.error(),
+      messages: agent.messages(),
+    }),
   });
-  const agents: Record<SimAdapter, SimAgent> = {
-    langgraph: runInInjectionContext(app.injector, () => injectAgent()) as unknown as SimAgent,
-    'ag-ui': toAgent(new HttpAgent({ url: `${location.origin}/agui` })) as unknown as SimAgent,
-  };
-  w.__TP_SIM__ = {
-    async submit(adapter, input) {
-      const agent = agents[adapter];
-      let threw: string | null = null;
-      try {
-        await Promise.race([
-          agent.submit(input),
-          new Promise((_, reject) => setTimeout(() => reject(new Error('submit did not settle in 15 s')), 15_000)),
-        ]);
-      } catch (error) {
-        threw = error instanceof Error ? error.message : String(error);
-      }
-      // Let the last frame's writes land, as Threadplane's own specs do.
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      return { ...snapshot(agent), threw };
-    },
-    read: (adapter) => snapshot(agents[adapter]),
-  };
+  w.__TP_SIM__ = simDriver({ langgraph: target(langgraph), 'ag-ui': target(agUi) });
 }
 
-(async () => {
-  try {
-    await runAgUi();
-    await runLangGraph();
-    await simulatorAgents();
-  } catch (error) {
-    w.__TP_ERROR__ = error instanceof Error ? `${error.message}\n${error.stack ?? ''}` : String(error);
-  } finally {
-    w.__TP_DONE__ = true;
-  }
-})();
+void finish(w, async () => {
+  await runAgUi();
+  await runLangGraph();
+  await simulatorAgents();
+});

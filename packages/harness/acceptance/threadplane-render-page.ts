@@ -2,9 +2,9 @@
  * Browser entry for the UI-inspector phase of the Threadplane acceptance check (§14.5) — bundled by
  * `threadplane.ts` against a REAL Threadplane build, never against this repo.
  *
- * One AG-UI run over a REAL network transport (`toAgent(new HttpAgent(...))` against this page's
- * own server, `POST /genui`), so the extension captures it: two assistant messages, an A2UI surface
- * (`---a2ui_JSON---` + v0.9 JSONL) and a json-render spec. The page then renders both the way a
+ * One AG-UI run over a REAL network transport (an agent whose session posts to this page's own
+ * server, `POST /genui`), so the extension captures it: two assistant messages, an A2UI surface
+ * (`---a2ui_JSON---` + 1.0 JSONL) and a json-render spec. The page then renders both the way a
  * Threadplane app does — the surface through `<a2ui-surface>` (fed by the library's own parser and
  * surface store), the spec through `<chat-generative-ui>` — with the basic catalog as registry, so
  * one component type in each is unknown. In Angular's default development mode the two components
@@ -13,19 +13,14 @@
  *
  * Not in `tsconfig.json`'s include: `@threadplane/*` resolves only through the bundler's aliases.
  */
-import '@angular/compiler';
-import { createComponent, type ApplicationRef, type ComponentRef } from '@angular/core';
+import { createComponent, runInInjectionContext, type ApplicationRef, type ComponentRef, type Type } from '@angular/core';
 import { createApplication } from '@angular/platform-browser';
-import { HttpAgent } from '@ag-ui/client';
 import { createA2uiMessageParser } from '@threadplane/a2ui';
-import { toAgent } from '@threadplane/ag-ui';
-import {
-  A2uiSurfaceComponent,
-  ChatGenerativeUiComponent,
-  a2uiBasicCatalog,
-  createA2uiSurfaceStore,
-  toRenderRegistry,
-} from '@threadplane/chat';
+import { createSession } from '@threadplane/ag-ui';
+import { injectAgent, provideAgent } from '@threadplane/angular';
+import { A2uiSurfaceComponent, a2uiBasicCatalog, createA2uiSurfaceStore } from '@threadplane/angular/a2ui';
+import { ChatGenerativeUiComponent } from '@threadplane/angular/chat';
+import { toRenderRegistry } from '@threadplane/angular/render';
 
 /** The sentinel Threadplane's content classifier looks for (`content-classifier.ts`). */
 const SENTINEL = '---a2ui_JSON---';
@@ -45,7 +40,7 @@ window.addEventListener('threadplane:devtools', (event) => {
   }
 });
 
-function mount<T>(app: ApplicationRef, type: new (...args: never[]) => T, inputs: Record<string, unknown>): ComponentRef<T> {
+function mount<T>(app: ApplicationRef, type: Type<T>, inputs: Record<string, unknown>): ComponentRef<T> {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const ref = createComponent(type, { environmentInjector: app.injector, hostElement: host });
@@ -56,7 +51,12 @@ function mount<T>(app: ApplicationRef, type: new (...args: never[]) => T, inputs
 
 (async () => {
   try {
-    const agent = toAgent(new HttpAgent({ url: `${location.origin}/genui` }));
+    const app = await createApplication({
+      providers: [
+        provideAgent({ createSession: async (context) => createSession({ ...context, url: `${location.origin}/genui` }) }),
+      ],
+    });
+    const agent = runInInjectionContext(app.injector, () => injectAgent());
     await agent.submit({ message: 'Show the weekly report.' });
     const texts = agent
       .messages()
@@ -69,13 +69,13 @@ function mount<T>(app: ApplicationRef, type: new (...args: never[]) => T, inputs
     if (a2ui === undefined || specText === undefined) throw new Error(`missing messages: ${JSON.stringify(texts)}`);
 
     // The surface, as Threadplane's chat applies it: its parser (lines apply on their newline), its store.
-    const store = createA2uiSurfaceStore();
+    // The surface names a type the catalog lacks, to see it reported. By default a session refuses it.
+    const store = createA2uiSurfaceStore({ renderFallbacks: true });
     const parser = createA2uiMessageParser();
     for (const message of parser.push(a2ui.slice(a2ui.indexOf(SENTINEL) + SENTINEL.length))) store.apply(message);
     const state = store.surfaceStates().get('weekly-report');
     if (state === undefined) throw new Error('the A2UI surface did not become visible in the store');
 
-    const app = await createApplication({ providers: [] });
     const catalog = a2uiBasicCatalog();
     mount(app, A2uiSurfaceComponent, { state, catalog });
     mount(app, ChatGenerativeUiComponent, { spec: JSON.parse(specText) as unknown, registry: toRenderRegistry(catalog) });
