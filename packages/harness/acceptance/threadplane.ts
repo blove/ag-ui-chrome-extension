@@ -51,9 +51,12 @@
  * one there stops the run instead.
  *
  * Threadplane is built with its own Nx when a package in `LIBS` has no `dist/libs/<package>`, or one
- * older than any of its source files. The checkout's `git status --porcelain` is read before and
- * after and must not change: the build writes only `dist/` (ignored), and this script never writes
- * anywhere else in it.
+ * older than its sources. This script writes nothing in the checkout itself, but that build writes
+ * more than `dist/`: it fills `.nx/`, `libs/<package>/.install-collector/` and
+ * `libs/a2ui/src/v1/engine.generated.js`, all ignored by git, and writes each `package-version.ts`,
+ * which is tracked, from its package.json. `git status --porcelain` is read before and after and
+ * must not change. It sees a tracked file change and a new file that is not ignored, so a
+ * `package-version.ts` that comes out different stops the run. It does not see the ignored files.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';

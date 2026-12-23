@@ -71,8 +71,12 @@ The checkout is the argument, else `THREADPLANE_DIR`, else `~/repos/angular-agen
     THREADPLANE_DIR=~/repos/angular-agent-framework pnpm --filter ag-ui-harness acceptance:threadplane
 
 It needs its dependencies installed. If its `dist/libs` is missing or out of date, the script builds
-it with the checkout's own Nx, and writes nothing else there: `git status` has to read the same
-before and after.
+it with the checkout's own Nx. The script itself writes nothing there, but that build writes more
+than `dist/`: `.nx/`, each package's `.install-collector/` and
+`libs/a2ui/src/v1/engine.generated.js`, which git ignores, and the `package-version.ts` files, which
+it tracks. `git status` has to read the same before and after. That catches a changed tracked file,
+a `package-version.ts` included, and a new file git does not ignore. It says nothing of the ignored
+ones.
 
 **Which Threadplane.** One newer than 0.5.0-rc.2. The pages create sessions as an app does,
 `createSession({ ...context, url })`, and since then that context carries `developmentTools`. An
