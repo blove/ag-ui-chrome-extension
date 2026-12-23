@@ -18,17 +18,18 @@ ring buffer that the panel reads live. All eight panel tabs are real — **Timel
 **State**, **Messages**, **UI**, **Signals**, **Simulate**, **Session** — with protocol issues annotated inline and a
 toolbar issue count that doubles as a filter. **Signals** shows, for a Threadplane app running in
 development mode, which of its agent's signals each event wrote — names and timing reported by the
-app's own dev-only hook (cacheplane/threadplane#1203, in Threadplane since 0.3.4), never values; a column click finds
-the event's wire frame in Timeline. **Simulate** scripts the next agent run of a Threadplane
+app's own dev-only hook (cacheplane/threadplane#1203, first shipped in Threadplane 0.3.4), never values; a column click finds
+the event's wire frame in Timeline. Some later Threadplane versions send no reports; the table in
+[`packages/harness/README.md`](packages/harness/README.md) says which. **Simulate** scripts the next agent run of a Threadplane
 development build — an interrupt for approval, a subagent handoff, a malformed event, or a captured
 run replayed — so approval UI can be exercised with no model call; the app's own code paths run it.
 It needs Developer mode, a per-origin switch that is off by default, and the app-side hook
-(cacheplane/threadplane#1204, also since 0.3.4); it reaches the top frame only. **UI**
+(cacheplane/threadplane#1204, first shipped in 0.3.4); it reaches the top frame only. **UI**
 lists every generative-UI surface in a capture — A2UI and json-render from Threadplane, A2UI from
 CopilotKit's middleware — as a component tree per run, each node badged rendered / fallback / not
 rendered / unknown type, with catalog findings (exact against a catalog the app advertised, inferred
 against the A2UI basic catalog); a Threadplane development build's render report — names and states
-only (cacheplane/threadplane#1215, also since 0.3.4) — makes the node states the app's
+only (cacheplane/threadplane#1215, first shipped in 0.3.4) — makes the node states the app's
 own. Captures export and re-import as `.agui.jsonl`, redacted or not.
 A LangGraph Platform capture also exports as a ready-to-run Threadplane test — Export →
 **Download Threadplane test (.spec.ts)** replays it through `@threadplane/langgraph`'s
