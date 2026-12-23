@@ -1,0 +1,94 @@
+/**
+ * The Threadplane design tokens this panel uses, copied by hand.
+ *
+ * Copied rather than imported because the tokens package lives in another repository. README.md
+ * beside this file has the re-sync steps.
+ *
+ * Both blocks state every token, including the ones whose value does not change, because a dark
+ * value left out would silently show the light one.
+ */
+
+:root {
+  /*
+   * Section 1: from @threadplane/design-tokens.
+   * Source files: libs/design-tokens/src/lib/{base,light,dark}.ts
+   * Monorepo commit: b6f3ebae8
+   *
+   * No rule uses `--tp-scope`, `--tp-alert`, `--tp-ink` or `--tp-chat-purple`. They stay because this
+   * section mirrors the source's brand values: a re-sync compares like with like, and section 2, which
+   * restates some of them for its own purposes, can be checked against them.
+   */
+  --tp-canvas: #FFFFFF;
+  --tp-surface: #FFFFFF;
+  --tp-surface-tinted: #FBFBFB;
+  --tp-surface-dim: #F5F5F5;
+  --tp-border: #E5E5E5;
+  --tp-border-strong: #C8C8C8;
+  --tp-text: #0A0A0A;
+  --tp-text-secondary: #464646;
+  --tp-text-muted: #737373;
+  /* Fill only: 1.84:1 on white, so never text or an icon on a light ground. */
+  --tp-signal: #FFAF00;
+  --tp-scope: #15253E;
+  --tp-alert: #FF3200;
+  --tp-ink: #0A0A0A;
+  --tp-chat-purple: #5A00C8;
+
+  /* Section 2: extension-local, not in design-tokens. A re-sync leaves these alone. */
+  --tp-track: #F2F2F2;
+  --tp-selection: rgba(255, 175, 0, 0.18);
+  --tp-kind-run: #8A8F98;
+  --tp-kind-message: #15253E;
+  --tp-kind-tool: #FFAF00;
+  --tp-kind-step: #5A00C8;
+  --tp-kind-error: #FF3200;
+  --tp-issue-bg: rgba(255, 50, 0, 0.10);
+  --tp-issue-text: #B32400;
+  --tp-warning-bg: rgba(255, 175, 0, 0.12);
+  --tp-warning-text: #8A4B00;
+  --tp-info-bg: rgba(21, 37, 62, 0.06);
+  --tp-info-text: #15253E;
+  --tp-json-string: #15253E;
+  --tp-json-number: #5A00C8;
+  --tp-shadow: rgba(0, 0, 0, 0.25);
+  --tp-stripe: rgba(255, 255, 255, 0.45);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    /* Section 1: from @threadplane/design-tokens, same source files and commit as above. */
+    --tp-canvas: #111111;
+    --tp-surface: #1C1C1C;
+    --tp-surface-tinted: #2C2C2C;
+    --tp-surface-dim: #0A0A0A;
+    --tp-border: #2D2D2D;
+    --tp-border-strong: #3C3C3C;
+    --tp-text: #F5F5F5;
+    --tp-text-secondary: #C8C8C8;
+    --tp-text-muted: #A0A0A0;
+    --tp-signal: #FFAF00;
+    --tp-scope: #15253E;
+    --tp-alert: #FF3200;
+    --tp-ink: #0A0A0A;
+    --tp-chat-purple: #5A00C8;
+
+    /* Section 2: extension-local, not in design-tokens. */
+    --tp-track: #1E1E1E;
+    --tp-selection: rgba(255, 175, 0, 0.16);
+    --tp-kind-run: #6B7079;
+    --tp-kind-message: #8FB3E8;
+    --tp-kind-tool: #FFAF00;
+    --tp-kind-step: #A98BF0;
+    --tp-kind-error: #FF3200;
+    --tp-issue-bg: rgba(255, 50, 0, 0.18);
+    --tp-issue-text: #FF8A66;
+    --tp-warning-bg: rgba(255, 175, 0, 0.12);
+    --tp-warning-text: #FFC233;
+    --tp-info-bg: rgba(143, 179, 232, 0.10);
+    --tp-info-text: #8FB3E8;
+    --tp-json-string: #8FB3E8;
+    --tp-json-number: #A98BF0;
+    --tp-shadow: rgba(0, 0, 0, 0.25);
+    --tp-stripe: rgba(255, 255, 255, 0.45);
+  }
+}

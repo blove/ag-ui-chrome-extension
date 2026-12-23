@@ -44,8 +44,8 @@ origins you enabled) only; other SSE traffic leaves it dark.
 Underneath, `core/` is Chrome-free and runs under Node: the generated event table and shape
 checking, the incremental SSE frame parser, connection detection, chunk expansion, the run model,
 the validator rules, run metrics, the RFC 6902 JSON Patch state timeline, and the `.agui.jsonl`
-codec with redaction. 2,806 tests, plus a Playwright harness that drives the extension in a real
-browser against real sockets.
+codec with redaction. Unit tests sit beside the sources, and a Playwright harness drives the
+extension in a real browser against real sockets.
 
 What is not done: the Chrome Web Store submission itself. The listing pipeline is built and all five
 of its screenshots render — see [Store listing assets](#store-listing-assets).
@@ -141,7 +141,7 @@ Copy lives in `packages/devtools/listing/copy.md`; the generated upload set land
 unreachable, rather than quietly shipping a short gallery, and a refused shot deletes its own stale
 PNG so the directory can never claim a delivery the run denied. **All five shots render today**, so
 the command exits 0 — which is the gallery having caught up with the product, not the gates being
-relaxed. The 0.2.0 gallery is Timeline, a protocol violation, a LangGraph Platform capture with its
+relaxed. The gallery is Timeline, a protocol violation, a LangGraph Platform capture with its
 derived AG-UI events, the UI inspector, and the export panel offering a Threadplane test; each shot
 imports one of three captures `pnpm listing:fixture` writes (`demo`, `demo-langgraph`,
 `demo-genui`), and none needs a Threadplane development build. See

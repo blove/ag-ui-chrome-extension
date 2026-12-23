@@ -134,12 +134,8 @@ describe('App', () => {
     expect(screen.getByRole('main')).toBeTruthy();
   });
 
-  /**
-   * The shared focus ring is written as `.agui-shell button:focus-visible`. A band rendered
-   * outside `.agui-shell` therefore has no visible focus at all — invisible to every gate except
-   * a human tabbing through the panel.
-   */
-  it('wraps the bands in .agui-shell so the shared focus ring applies', () => {
+  /** `.agui-shell` is what keeps its height above the scrolling body, and draws the edge between them. */
+  it('wraps the bands in .agui-shell so they stay above the scrolling body', () => {
     const { container } = render(<App store={createPanelStore()} />);
     const shell = container.querySelector('.agui-shell');
     expect(shell).not.toBeNull();

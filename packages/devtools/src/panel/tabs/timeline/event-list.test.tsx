@@ -5,6 +5,7 @@ import { render, screen, fireEvent } from '@testing-library/preact';
 // not a filesystem URL, so the node-style read resolves to the wrong path.
 import malformedJsonl from '../../../test/fixtures/malformed.agui.jsonl?raw';
 import { makeIssue, type AguiEvent, type CaptureRecord } from '../../../core/model/types';
+import { createRunBuilder } from '../../../core/normalizer/run-builder';
 import { loadJsonl } from '../../import/load-jsonl';
 import { initialPanelState, type PanelState } from '../../model/panel-types';
 import { createPanelStore } from '../../model/store';
@@ -120,6 +121,95 @@ describe('EventList', () => {
 
     expect(screen.getByRole('option', { name: /keepalive/ })).toBeTruthy();
     expect(screen.getByRole('option', { name: /unparsed/ })).toBeTruthy();
+  });
+
+  describe('kind square', () => {
+    function squares(): (string | null | undefined)[] {
+      return screen.getAllByRole('option').map((row) => {
+        const square = row.querySelector('.agui-event-row__kind');
+        // Decoration: the type beside it already says which kind of event this is.
+        expect(square?.getAttribute('aria-hidden')).toBe('true');
+        expect(square?.nextElementSibling?.className).toBe('agui-event-row__type');
+        return square?.getAttribute('data-kind');
+      });
+    }
+
+    function event(seq: number, type: string): CaptureRecord {
+      return { kind: 'event', seq, tMs: seq, connId: 'c1', raw: { type }, event: { type }, issues: [] };
+    }
+
+    it('marks each row with its kind, and gives a row of no kind a square too', () => {
+      const records: CaptureRecord[] = [
+        event(1, 'RUN_STARTED'),
+        event(2, 'TEXT_MESSAGE_START'),
+        event(3, 'TOOL_CALL_ARGS'),
+        event(4, 'STEP_STARTED'),
+        event(5, 'RUN_ERROR'),
+        event(6, 'STATE_SNAPSHOT'),
+        { kind: 'keepalive', seq: 7, tMs: 7, connId: 'c1', raw: ':', comment: '', issues: [] },
+        { kind: 'event', seq: 8, tMs: 8, connId: 'c1', raw: '{oops', event: null, issues: [] },
+      ];
+      render(<EventList store={createPanelStore({ ...initialPanelState(), records })} />);
+
+      expect(squares()).toEqual(['run', 'message', 'tool', 'step', 'error', null, null, null]);
+    });
+
+    /** Folded by the real run builder: a LangGraph frame has no AG-UI type, only what was derived from it. */
+    function langGraphSquares(frames: [name: string, raw: unknown][]): (string | null | undefined)[] {
+      const records = frames.map(
+        ([sseEvent, raw], i): CaptureRecord => ({
+          kind: 'event',
+          seq: i + 1,
+          tMs: i,
+          connId: 'c1',
+          raw,
+          event: Array.isArray(raw) ? null : (raw as AguiEvent),
+          sseEvent,
+          issues: [],
+        }),
+      );
+      const builder = createRunBuilder();
+      for (const record of records) builder.addRecord(record);
+      const state = { ...initialPanelState(), records, runs: builder.runs() };
+      render(<EventList store={createPanelStore(state)} />);
+      return squares();
+    }
+
+    it('marks a LangGraph frame by the events it was read as', () => {
+      const frames: [name: string, raw: unknown][] = [
+        ['metadata', { run_id: 'r1' }],
+        ['messages', [{ id: 'm1', type: 'AIMessageChunk', content: 'Hi' }, {}]],
+        [
+          'messages',
+          [
+            {
+              id: 'm1',
+              type: 'AIMessageChunk',
+              content: '',
+              tool_call_chunks: [{ index: 0, id: 'tc1', name: 'lookup', args: '{' }],
+            },
+            {},
+          ],
+        ],
+        ['updates', { plan: {} }],
+        ['values', { messages: [] }],
+        ['debug', {}],
+        ['error', { error: 'Boom', message: 'it broke' }],
+      ];
+
+      expect(langGraphSquares(frames)).toEqual(['run', 'message', 'tool', 'step', null, null, 'error']);
+    });
+
+    it('marks an error as one even though it also ends what a subgraph had open', () => {
+      // The subgraph's run comes after the failed one, so the last derived event is its message's end.
+      expect(
+        langGraphSquares([
+          ['metadata', { run_id: 'r1' }],
+          ['messages|research:t1', [{ id: 'm1', type: 'AIMessageChunk', content: 'Hi' }, {}]],
+          ['error', { error: 'Boom', message: 'it broke' }],
+        ]),
+      ).toEqual(['run', 'message', 'error']);
+    });
   });
 
   describe('type label', () => {

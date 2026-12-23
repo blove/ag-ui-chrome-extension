@@ -1,4 +1,4 @@
-import type { JSX } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 import { formatDuration } from '../common/format';
 import { scopedRun } from '../model/selectors';
 import type { PanelStore } from '../model/store';
@@ -22,14 +22,23 @@ export function ScopeBar({ store }: ScopeBarProps): JSX.Element {
   const run = scopedRun(state);
   const total = state.runs.length;
 
-  let summary: string;
+  let summary: ComponentChildren;
   if (state.scope === null) {
     summary =
       total === 0 ? 'no runs captured' : `all runs · ${total} ${total === 1 ? 'run' : 'runs'}`;
   } else if (run === undefined) {
-    summary = `run ${state.scope} · not in this capture`;
+    summary = (
+      <>
+        run <span class="agui-scope__run-id">{state.scope}</span> · not in this capture
+      </>
+    );
   } else {
-    summary = `run ${run.runId} of ${total} · thread ${run.threadId} · ${run.outcome}`;
+    summary = (
+      <>
+        run <span class="agui-scope__run-id">{run.runId}</span>
+        {` of ${total} · thread ${run.threadId} · ${run.outcome}`}
+      </>
+    );
   }
 
   return (

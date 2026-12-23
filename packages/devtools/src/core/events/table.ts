@@ -39,6 +39,42 @@ export function isDeprecatedEventType(type: string): boolean {
   return DEPRECATED_EVENT_TYPES.has(type);
 }
 
+/**
+ * What an event is about, in the terms the panel colours by. The first four are the waterfall's lanes.
+ */
+export type EventKind = 'run' | 'message' | 'tool' | 'step' | 'error';
+
+/**
+ * Only events the run builder folds into something the waterfall draws. `REASONING_START` and the
+ * deprecated `THINKING_*` events look like messages, but the builder makes no message of them, so a
+ * kind here would point at a bar that does not exist. `table.test.ts` holds this to the builder.
+ */
+const EVENT_KIND_BY_TYPE: ReadonlyMap<string, EventKind> = new Map<string, EventKind>([
+  ['RUN_STARTED', 'run'],
+  ['RUN_FINISHED', 'run'],
+  ['RUN_ERROR', 'error'],
+  ['TEXT_MESSAGE_START', 'message'],
+  ['TEXT_MESSAGE_CONTENT', 'message'],
+  ['TEXT_MESSAGE_END', 'message'],
+  ['TEXT_MESSAGE_CHUNK', 'message'],
+  ['REASONING_MESSAGE_START', 'message'],
+  ['REASONING_MESSAGE_CONTENT', 'message'],
+  ['REASONING_MESSAGE_END', 'message'],
+  ['REASONING_MESSAGE_CHUNK', 'message'],
+  ['TOOL_CALL_START', 'tool'],
+  ['TOOL_CALL_ARGS', 'tool'],
+  ['TOOL_CALL_END', 'tool'],
+  ['TOOL_CALL_RESULT', 'tool'],
+  ['TOOL_CALL_CHUNK', 'tool'],
+  ['STEP_STARTED', 'step'],
+  ['STEP_FINISHED', 'step'],
+]);
+
+/** The kind of an event type, or undefined for one that belongs to none (state, custom, raw, unknown). */
+export function eventKindOf(type: string): EventKind | undefined {
+  return EVENT_KIND_BY_TYPE.get(type);
+}
+
 export type ChunkKind = 'text' | 'tool' | 'reasoning';
 
 const CHUNK_KIND_BY_TYPE: ReadonlyMap<string, ChunkKind> = new Map<string, ChunkKind>([

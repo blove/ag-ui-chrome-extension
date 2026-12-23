@@ -162,11 +162,14 @@ export function RunSelector({ store }: RunSelectorProps): JSX.Element {
   }
 
   const triggerText =
-    state.scope === null
-      ? 'Run: all runs'
-      : current === undefined
-        ? `Run: ${state.scope} (unknown)`
-        : `Run: ${current.runId}`;
+    state.scope === null ? (
+      'Run: all runs'
+    ) : (
+      <>
+        Run: <span class="agui-run-selector__run-id">{state.scope}</span>
+        {current === undefined && ' (unknown)'}
+      </>
+    );
 
   return (
     <div
@@ -192,7 +195,7 @@ export function RunSelector({ store }: RunSelectorProps): JSX.Element {
           setOpen(!open);
         }}
       >
-        {triggerText}
+        <span class="agui-run-selector__label">{triggerText}</span>
         <span aria-hidden="true" class="agui-run-selector__caret">
           ▾
         </span>
@@ -265,7 +268,7 @@ export function RunSelector({ store }: RunSelectorProps): JSX.Element {
                       data-active={index === active}
                       onClick={() => choose(null)}
                     >
-                      <span class="agui-run-option__id">All runs</span>
+                      <span class="agui-run-option__all">All runs</span>
                       <span class="agui-run-option__meta">
                         {`${state.runs.length} ${state.runs.length === 1 ? 'run' : 'runs'}`}
                       </span>

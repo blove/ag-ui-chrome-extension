@@ -1,5 +1,6 @@
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
+import type { EventKind } from '../../../core/events/table';
 import type { CaptureRecord, Run } from '../../../core/model/types';
 import { formatDuration } from '../../common/format';
 import { scopedRun } from '../../model/selectors';
@@ -20,7 +21,8 @@ export interface WaterfallProps {
   onLocate?: (seq: number) => void;
 }
 
-type Lane = 'run' | 'message' | 'tool' | 'step';
+/** An error is an event, not a span of time, so it has no lane of its own. */
+type Lane = Exclude<EventKind, 'error'>;
 
 interface Bar {
   id: string;

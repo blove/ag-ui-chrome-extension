@@ -8,26 +8,199 @@
  * check caught it.
  *
  * Chrome propagates the DevTools theme to panel documents as `prefers-color-scheme`, so keying off
- * that is what actually tracks the theme. Light is the base and dark is the override, and both are
- * stated explicitly rather than relying on any inherited default.
+ * that is what actually tracks the theme.
+ *
+ * The colours themselves live in `theme/threadplane-tokens.css`, which states every one for light and
+ * for dark. This file maps them to the panel's own `--agui-*` names, once, in the block below, and
+ * its rules paint with only those names. `theme/contrast.test.ts` holds the resulting text pairs to 4.5:1.
  */
+
+@import './theme/threadplane-tokens.css';
+
+/*
+ * The fonts ship with the extension: the panel makes no request of its own, so a remote font is not an
+ * option. Only the Latin files do, and the range is the packages' own for them. It sends a character
+ * they lack to the next font in the stack one glyph at a time, so a message in another script is still
+ * readable. The OFL licences are in `public/fonts/`.
+ */
+@font-face {
+  font-family: Archivo;
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/archivo/files/archivo-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: Archivo;
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('@fontsource/archivo/files/archivo-latin-500-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: Archivo;
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/archivo/files/archivo-latin-600-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'JetBrains Mono';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/jetbrains-mono/files/jetbrains-mono-latin-600-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 :root {
   color-scheme: light dark;
 
-  --agui-bg: #ffffff;
-  --agui-fg: #1f1f1f;
-  --agui-fg-muted: #5f6368;
-  --agui-border: #e0e0e0;
+  /*
+   * The interface, and what the wire said: event types, ids and values. The mono stack names system
+   * fonts because the bundled file is Latin only, and headless Chromium's `monospace` draws Cyrillic
+   * in a serif.
+   */
+  --agui-font-ui: Archivo, system-ui, sans-serif;
+  --agui-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Grounds: the panel itself, and the chrome bands on it. */
+  --agui-bg: var(--tp-canvas);
+  --agui-surface: var(--tp-surface-tinted);
+  --agui-surface-raised: var(--tp-canvas);
+  --agui-track: var(--tp-track);
+
+  --agui-fg: var(--tp-text);
+  --agui-fg-muted: var(--tp-text-muted);
+  --agui-border: var(--tp-border);
+  --agui-shadow: var(--tp-shadow);
+
+  --agui-button-bg: var(--tp-surface);
+  --agui-button-border: var(--tp-border-strong);
+
+  /*
+   * The accent marks selection and nothing else. It is never text: yellow is unreadable on a light
+   * ground. A pressed toggle or a primary action takes the pressed pair instead, and a focus ring
+   * takes the focus colour, which is yellow only in the dark theme.
+   */
+  --agui-accent: var(--tp-signal);
+  --agui-focus: var(--tp-text);
+  --agui-row-selected: var(--tp-selection);
+  --agui-hover: var(--tp-surface-dim);
+  --agui-row-hover: var(--tp-surface-dim);
+  --agui-pressed-bg: var(--tp-text);
+  --agui-pressed-hover: var(--tp-text-secondary);
+  --agui-pressed-fg: var(--tp-canvas);
+
+  /*
+   * Danger and warning are for the chrome: the issue badge and the per-run issue counts (P2). The
+   * severity trio is for data rows. They share values today and are named apart because P2 reserves
+   * the first pair. A border in the background's own tint reads as an edge, because the border is
+   * drawn over the background and the two tints add up.
+   */
+  --agui-danger: var(--tp-issue-text);
+  --agui-danger-bg: var(--tp-issue-bg);
+  --agui-danger-border: var(--tp-issue-bg);
+  --agui-warning: var(--tp-warning-text);
+  --agui-warning-bg: var(--tp-warning-bg);
+  --agui-warning-border: var(--tp-warning-bg);
+
+  --agui-severity-error: var(--tp-issue-text);
+  --agui-severity-error-bg: var(--tp-issue-bg);
+  --agui-severity-warning: var(--tp-warning-text);
+  --agui-severity-warning-bg: var(--tp-warning-bg);
+  --agui-severity-info: var(--tp-info-text);
+  --agui-severity-info-bg: var(--tp-info-bg);
+
+  /* Event kinds, the same in every tab. Fills only: the tool colour is the yellow. */
+  --agui-bar-run: var(--tp-kind-run);
+  --agui-bar-message: var(--tp-kind-message);
+  --agui-bar-tool: var(--tp-kind-tool);
+  --agui-bar-step: var(--tp-kind-step);
+  --agui-bar-error: var(--tp-kind-error);
+  --agui-bar-stripe: var(--tp-stripe);
+
+  --agui-json-key: var(--tp-text);
+  --agui-json-string: var(--tp-json-string);
+  --agui-json-number: var(--tp-json-number);
+  --agui-json-keyword: var(--tp-text-muted);
 }
 
+/*
+ * Every other token already changes value with the theme. The grounds name a different token, because
+ * the design tokens step away from the ground in the opposite order: in light, `surface` is the ground
+ * and `surface-dim` the hover; in dark, `surface` is the band and `surface-dim` is below the ground.
+ * The focus ring is yellow here because yellow is only too faint to see on a light ground.
+ */
 @media (prefers-color-scheme: dark) {
   :root {
-    --agui-bg: #1f1f1f;
-    --agui-fg: #e8eaed;
-    --agui-fg-muted: #9aa0a6;
-    --agui-border: #3c4043;
+    --agui-surface: var(--tp-surface);
+    --agui-hover: var(--tp-surface-tinted);
+    --agui-row-hover: var(--tp-surface-tinted);
+    --agui-focus: var(--tp-signal);
   }
+}
+
+/*
+ * Muted text turns to the secondary colour on anything tinted. The muted grey passes 4.5:1 on the
+ * two grounds with nothing to spare, and drops to about 4.1:1 on a hovered, selected or annotated
+ * row in the light theme. Redefining the variables here reaches whatever muted text the row holds,
+ * so no child needs a rule of its own. `theme/contrast.test.ts` fails for a tinted rule that sets no
+ * text colour and is not listed.
+ */
+.agui-run-selector__trigger:hover,
+.agui-run-option:hover,
+.agui-run-option[data-active='true'],
+.agui-run-option[aria-selected='true'],
+.agui-toolbar__button:hover:not(:disabled),
+.agui-event-row:hover,
+.agui-event-row[data-severity='error'],
+.agui-event-row[data-severity='info'],
+.agui-event-row[aria-selected='true'],
+.agui-event-row[data-severity][aria-selected='true'],
+.agui-detail__verdict li,
+.agui-detail__verdict li[data-severity='error'],
+.agui-detail__verdict li[data-severity='warning'],
+.agui-drop__target--over,
+.agui-drop__pick:hover,
+.agui-drop__partial,
+.agui-json-node__toggle:hover,
+.agui-msg__locate:hover:not(:disabled),
+.agui-tool__status,
+.agui-tool[data-args='failed'],
+.agui-scrub__tick:hover,
+.agui-state__frame-kind,
+.agui-state__locate:hover,
+.agui-op[data-failed='true'],
+.agui-runs__row:hover,
+.agui-runs__row[aria-current='true'],
+.agui-signals__cell[data-selected='true'],
+.agui-ui__node:hover,
+.agui-ui__node[aria-pressed='true'],
+.agui-simulate__editor[aria-invalid='true'],
+.agui-simulate__cancel:hover {
+  --agui-fg-muted: var(--tp-text-secondary);
+  --agui-json-keyword: var(--tp-text-secondary);
 }
 
 html,
@@ -40,10 +213,45 @@ body {
 }
 
 body {
-  /* Match the DevTools UI font stack so the panel does not read as a foreign document. */
-  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--agui-font-ui);
+  /* JetBrains Mono joins pairs such as `--`, `!=` and `->` into one glyph. The panel shows the
+     characters that were on the wire. */
+  font-variant-ligatures: none;
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* The browser's own bold is 700, a weight that does not ship. */
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+strong,
+th {
+  font-weight: 600;
+}
+
+/*
+ * For every control with no focus rule of its own. The browser's default ring is blue. A box that
+ * scrolls to a focused control stops at the control's edge, which cuts off the ring, so the margin asks
+ * for the ring's width as well.
+ */
+:focus-visible {
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
+  scroll-margin: 4px;
+}
+
+/* The browser's own grey is the same in both themes, and too faint on the dark ground. */
+::placeholder {
+  color: var(--agui-fg-muted);
+}
+
+/* A ticked box is a pressed state, so it is filled like one rather than in the browser's blue. */
+input[type='checkbox'] {
+  accent-color: var(--agui-pressed-bg);
 }
 
 /**
@@ -86,40 +294,9 @@ body {
 
 /* ── Shell ──────────────────────────────────────────────────────────────────────────────────────
  *
- * Tokens for the three shell bands. Light is the base and dark is the override, matching the
- * existing block above: every colour is stated in both schemes, never inherited.
- *
- * Danger and warning exist only for the issue badge and the per-run issue counts (P2 reserves the
- * danger colour for issues — nothing else in the chrome may use it).
+ * P2 reserves the danger colour for issues: the issue badge and the per-run issue counts. Nothing
+ * else in the chrome may use it.
  */
-
-:root {
-  --agui-surface: #f8f9fa;
-  --agui-surface-raised: #ffffff;
-  --agui-hover: rgba(0, 0, 0, 0.06);
-  --agui-accent: #1a73e8;
-  --agui-danger: #c5221f;
-  --agui-danger-bg: #fce8e6;
-  --agui-danger-border: #f2b8b5;
-  --agui-warning: #8a5700;
-  --agui-warning-bg: #fef7e0;
-  --agui-warning-border: #f9d67a;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --agui-surface: #292a2d;
-    --agui-surface-raised: #35363a;
-    --agui-hover: rgba(255, 255, 255, 0.08);
-    --agui-accent: #8ab4f8;
-    --agui-danger: #f28b82;
-    --agui-danger-bg: #3b2422;
-    --agui-danger-border: #5c3330;
-    --agui-warning: #fdd663;
-    --agui-warning-bg: #3a2f16;
-    --agui-warning-border: #5c4a1e;
-  }
-}
 
 .agui-shell {
   display: flex;
@@ -134,13 +311,8 @@ body {
   align-items: center;
   gap: 8px;
   min-height: 24px;
-  padding: 2px 8px;
-}
-
-.agui-shell button:focus-visible,
-.agui-shell input:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  padding: 4px 8px;
+  background: var(--agui-surface);
 }
 
 .agui-scope {
@@ -155,6 +327,10 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.agui-scope__run-id {
+  font-family: var(--agui-font-mono);
 }
 
 .agui-scope__metrics {
@@ -176,15 +352,25 @@ body {
   gap: 4px;
   font: inherit;
   color: var(--agui-fg);
-  background: var(--agui-surface);
-  border: 1px solid var(--agui-border);
-  border-radius: 4px;
+  background: var(--agui-button-bg);
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
   padding: 2px 8px;
   cursor: pointer;
   max-width: 220px;
   white-space: nowrap;
+}
+
+/* The ellipsis is on the text and not on the button, which is a flex box and would clip without one,
+   and take the caret with it. */
+.agui-run-selector__label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.agui-run-selector__run-id {
+  font-family: var(--agui-font-mono);
 }
 
 .agui-run-selector__trigger:hover {
@@ -199,14 +385,15 @@ body {
   position: absolute;
   z-index: 10;
   top: calc(100% + 2px);
-  left: 0;
+  /* The trigger ends at the panel's right edge, so the popup, which is wider, opens leftwards. */
+  right: 0;
   width: 320px;
   max-width: 90vw;
   padding: 6px;
   background: var(--agui-surface-raised);
   border: 1px solid var(--agui-border);
   border-radius: 6px;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 25%);
+  box-shadow: 0 4px 12px var(--agui-shadow);
 }
 
 .agui-run-selector__search {
@@ -215,9 +402,9 @@ body {
   font: inherit;
   color: var(--agui-fg);
   background: var(--agui-bg);
-  border: 1px solid var(--agui-border);
-  border-radius: 4px;
-  padding: 3px 6px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  padding: 4px 8px;
   margin-bottom: 4px;
 }
 
@@ -226,12 +413,12 @@ body {
   color: var(--agui-fg-muted);
 }
 
+/* No height of its own: the list sets it, and scrolls to an option by counting rows of that height. */
 .agui-run-option {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 100%;
   box-sizing: border-box;
   padding: 0 6px;
   font: inherit;
@@ -247,6 +434,12 @@ body {
   background: var(--agui-hover);
 }
 
+/* Inside, because the list clips at its edges. */
+.agui-run-option:focus-visible {
+  outline: 2px solid var(--agui-focus);
+  outline-offset: -2px;
+}
+
 /*
  * The active option — the one Enter would choose. DOM focus stays in the search box the whole
  * time the popup is open, so without a drawn ring there is no visible focus at all: the caret
@@ -254,19 +447,23 @@ body {
  */
 .agui-run-option[data-active='true'] {
   background: var(--agui-hover);
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
 /* Selection is marked by a rule as well as a tint, so it survives a colour-blind reading. */
 .agui-run-option[aria-selected='true'] {
-  background: var(--agui-hover);
+  background: var(--agui-row-selected);
   box-shadow: inset 2px 0 0 var(--agui-accent);
 }
 
+.agui-run-option__all,
 .agui-run-option__id {
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
+}
+
+.agui-run-option__id {
+  font-family: var(--agui-font-mono);
 }
 
 .agui-run-option__meta {
@@ -294,35 +491,37 @@ body {
 
 .agui-tabs {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   padding: 0 8px;
+  background: var(--agui-surface);
   border-bottom: 1px solid var(--agui-border);
 }
 
+/* Every tab has the same weight, selected or not, so selecting one never moves its neighbours. */
 .agui-tabs__tab {
   appearance: none;
   font: inherit;
+  font-weight: 500;
   color: var(--agui-fg-muted);
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;
-  padding: 6px 10px;
+  padding: 8px;
   cursor: pointer;
 }
 
 .agui-tabs__tab:hover {
   color: var(--agui-fg);
-  background: var(--agui-hover);
 }
 
-/* The underline carries the selection on its own; the accent colour only reinforces it. */
+/* The text darkens as well, because yellow on the light band is too faint to carry this alone. */
 .agui-tabs__tab[aria-selected='true'] {
-  color: var(--agui-accent);
+  color: var(--agui-fg);
   border-bottom-color: var(--agui-accent);
 }
 
 .agui-tabs__tab:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -331,7 +530,7 @@ body {
 .agui-toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
   padding: 4px 8px;
 }
@@ -340,9 +539,9 @@ body {
   appearance: none;
   font: inherit;
   color: var(--agui-fg);
-  background: var(--agui-surface);
-  border: 1px solid var(--agui-border);
-  border-radius: 4px;
+  background: var(--agui-button-bg);
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
   padding: 2px 8px;
   cursor: pointer;
 }
@@ -357,9 +556,13 @@ body {
 }
 
 .agui-toolbar__button[aria-pressed='true']:not(:disabled) {
-  color: var(--agui-accent);
-  border-color: var(--agui-accent);
-  background: var(--agui-hover);
+  color: var(--agui-pressed-fg);
+  border-color: var(--agui-pressed-bg);
+  background: var(--agui-pressed-bg);
+}
+
+.agui-toolbar__button[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--agui-pressed-hover);
 }
 
 .agui-toolbar__filter {
@@ -368,9 +571,9 @@ body {
   font: inherit;
   color: var(--agui-fg);
   background: var(--agui-surface-raised);
-  border: 1px solid var(--agui-border);
-  border-radius: 4px;
-  padding: 2px 6px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  padding: 2px 8px;
 }
 
 .agui-toolbar__dropped {
@@ -382,14 +585,14 @@ body {
 .agui-issue-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin-left: auto;
   font: inherit;
   font-variant-numeric: tabular-nums;
   color: var(--agui-fg-muted);
-  background: var(--agui-surface);
-  border: 1px solid var(--agui-border);
-  border-radius: 10px;
+  background: var(--agui-button-bg);
+  border: 1px solid var(--agui-button-border);
+  border-radius: 999px;
   padding: 2px 8px;
   cursor: pointer;
 }
@@ -444,62 +647,14 @@ body {
 }
 
 .agui-issue-badge__flag {
-  font-size: 10px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
 /* ---------------------------------------------------------------------------
- * Timeline tab. Light is the base and dark is the override, matching this
- * file's existing convention: Chrome propagates the DevTools theme to panel
- * documents as `prefers-color-scheme`, so both schemes are stated explicitly.
- *
- * `--agui-accent` is already declared identically by the shell block above and
- * is deliberately not repeated. The severity trio is stated separately from the
- * shell's `--agui-danger` / `--agui-warning` because those are reserved for the
- * chrome's issue badge (P2) and these tint data rows — same hues today, but
- * they are answerable to different contrast floors. Contrast was measured for
- * every pair below: the weakest is muted text on a tinted row at 4.65:1 (light)
- * and 4.84:1 (dark).
+ * Timeline tab
  * ------------------------------------------------------------------------- */
-
-:root {
-  --agui-row-selected: #d2e3fc;
-  --agui-row-hover: rgb(0 0 0 / 6%);
-  --agui-track: #f1f3f4;
-
-  --agui-severity-error: #b3261e;
-  --agui-severity-error-bg: #fce8e6;
-  --agui-severity-warning: #8a5100;
-  --agui-severity-warning-bg: #fef7e0;
-  --agui-severity-info: #1967d2;
-  --agui-severity-info-bg: #e8f0fe;
-
-  --agui-bar-run: #80868b;
-  --agui-bar-message: #1a73e8;
-  --agui-bar-tool: #188038;
-  --agui-bar-step: #8430ce;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --agui-row-selected: #1f3350;
-    --agui-row-hover: rgb(255 255 255 / 8%);
-    --agui-track: #2b2c2f;
-
-    --agui-severity-error: #f28b82;
-    --agui-severity-error-bg: #3a2321;
-    --agui-severity-warning: #fdd663;
-    --agui-severity-warning-bg: #38321e;
-    --agui-severity-info: #8ab4f8;
-    --agui-severity-info-bg: #1f2b3e;
-
-    --agui-bar-run: #9aa0a6;
-    --agui-bar-message: #8ab4f8;
-    --agui-bar-tool: #81c995;
-    --agui-bar-step: #c58af9;
-  }
-}
 
 .agui-event-list {
   min-width: 0;
@@ -534,7 +689,7 @@ body {
 }
 
 .agui-event-row:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -545,13 +700,51 @@ body {
   color: var(--agui-fg-muted);
 }
 
+/* Neutral until a kind says otherwise, so a row of no kind keeps its type in line with the rest. */
+.agui-event-row__kind {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--agui-border);
+}
+
+.agui-event-row__kind[data-kind='run'] {
+  background: var(--agui-bar-run);
+}
+
+.agui-event-row__kind[data-kind='message'] {
+  background: var(--agui-bar-message);
+}
+
+.agui-event-row__kind[data-kind='tool'] {
+  background: var(--agui-bar-tool);
+}
+
+.agui-event-row__kind[data-kind='step'] {
+  background: var(--agui-bar-step);
+}
+
+.agui-event-row__kind[data-kind='error'] {
+  background: var(--agui-bar-error);
+}
+
+/*
+ * A type is any string the wire sent. The row is one line high, so a long one has to clip. The
+ * summary starts from zero width, which makes the type give way only once the summary has.
+ */
 .agui-event-row__type {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-family: var(--agui-font-mono);
   font-weight: 600;
 }
 
 .agui-event-row__summary {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -562,6 +755,9 @@ body {
  * Severity is a hue *and* a border style, so the three ranks stay separable without colour
  * vision. Solid / dashed / dotted reads as increasing lightness of mark, which matches the
  * ranking, and at a 3px gutter on a 22px row it is a texture rather than an alarm.
+ *
+ * Error and info rows are also filled. A warning row is not: its tint is the selection yellow at another
+ * opacity, so among several deprecated events the selected one could not be told from the rest.
  */
 .agui-event-row[data-severity='error'] {
   border-left-style: solid;
@@ -572,7 +768,6 @@ body {
 .agui-event-row[data-severity='warning'] {
   border-left-style: dashed;
   border-left-color: var(--agui-severity-warning);
-  background: var(--agui-severity-warning-bg);
 }
 
 .agui-event-row[data-severity='info'] {
@@ -584,11 +779,12 @@ body {
 /*
  * Two annotated rows in a row must read as TWO findings, not one region.
  *
- * Consecutive tinted rows share an identical fill and an unbroken 3px gutter mark, so a pair
- * of adjacent issues merges into a single block: the badge says 3 and the list looks like 2,
- * which in a validator-first tool misstates the finding count. This severs the pair with a
- * 1px line of the page background — a gap, not another mark — drawn across the full border
- * box so it cuts the gutter as well as the tint. It carries no severity meaning of its own,
+ * Consecutive rows of one severity share an unbroken 3px gutter mark and, for errors and infos,
+ * an identical fill, so a pair of adjacent issues merges into a single block: the badge says 3
+ * and the list looks like 2, which in a validator-first tool misstates the finding count. This
+ * severs the pair with a 1px line of the page background — a gap, not another mark — drawn across
+ * the full border box so it cuts the gutter as well as any tint. Between two warnings, which have
+ * no tint, the gutter is all there is to cut. It carries no severity meaning of its own,
  * so the solid / dashed / dotted channel that makes the three ranks separable without colour
  * vision is untouched, and the same rule works in both schemes because `--agui-bg` is what
  * the list is painted on in each.
@@ -682,7 +878,7 @@ body {
 }
 
 .agui-detail__severity {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 11px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -704,6 +900,11 @@ li[data-severity='warning'] .agui-detail__severity {
   margin: 6px 0 0;
 }
 
+/* The event's own fields. A verdict's fields hold prose, so they stay in the interface font. */
+.agui-detail__payload dd {
+  font-family: var(--agui-font-mono);
+}
+
 /* `display: contents` lets the dt/dd wrapper carry the key without breaking the grid. */
 .agui-detail__field {
   display: contents;
@@ -722,7 +923,7 @@ li[data-severity='warning'] .agui-detail__severity {
 .agui-detail__json {
   margin: 0;
   overflow-x: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--agui-font-mono);
   white-space: pre-wrap;
 }
 
@@ -750,22 +951,17 @@ li[data-severity='warning'] .agui-detail__severity {
 
 .agui-detail__raw button {
   padding: 2px 8px;
-  border: 1px solid var(--agui-border);
-  border-radius: 3px;
-  background: transparent;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  background: var(--agui-button-bg);
   color: var(--agui-fg);
   font: inherit;
   cursor: default;
 }
 
-.agui-detail__raw button:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
-}
-
 /* --- Timeline waterfall (P3) ---------------------------------------------
- * Bar colours (`--agui-bar-*`) and `--agui-track` are declared once with the rest of the
- * Timeline palette above, in both schemes.
+ * Bar colours (`--agui-bar-*`) and `--agui-track` are declared once, with the rest of the
+ * palette at the top of this file.
  */
 
 .agui-waterfall {
@@ -782,11 +978,6 @@ li[data-severity='warning'] .agui-detail__severity {
   font: inherit;
   text-align: left;
   cursor: default;
-}
-
-.agui-waterfall__toggle:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
 }
 
 .agui-waterfall__empty {
@@ -820,19 +1011,19 @@ li[data-severity='warning'] .agui-detail__severity {
 .agui-waterfall__track {
   position: relative;
   display: block;
-  height: 10px;
-  border-radius: 5px;
+  height: 8px;
+  border-radius: 4px;
   background: var(--agui-track);
 }
 
 .agui-waterfall__bar {
   position: absolute;
   top: 0;
-  height: 10px;
+  height: 8px;
   min-width: 2px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: var(--agui-bar-run);
   cursor: default;
 }
@@ -854,20 +1045,20 @@ li[data-severity='warning'] .agui-detail__severity {
 .agui-waterfall__bar[data-open='true'] {
   background-image: repeating-linear-gradient(
     135deg,
-    rgb(255 255 255 / 45%) 0 3px,
+    var(--agui-bar-stripe) 0 3px,
     transparent 3px 6px
   );
 }
 
 .agui-waterfall__bar[data-hovered='true'],
 .agui-waterfall__bar:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
 }
 
 .agui-waterfall__stall {
   position: absolute;
-  top: -3px;
+  top: -4px;
   height: 16px;
   min-width: 3px;
   padding: 0;
@@ -879,11 +1070,6 @@ li[data-severity='warning'] .agui-detail__severity {
     transparent 2px 5px
   );
   cursor: default;
-}
-
-.agui-waterfall__stall:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
 }
 
 .agui-waterfall__duration {
@@ -959,9 +1145,8 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-drop__target--over {
-  border-color: var(--agui-accent);
-  border-style: solid;
-  background: var(--agui-hover);
+  border-color: var(--agui-fg);
+  background: var(--agui-row-selected);
 }
 
 .agui-drop__hint {
@@ -971,21 +1156,16 @@ li[data-severity='warning'] .agui-detail__severity {
 
 .agui-drop__pick {
   font: inherit;
-  padding: 2px 10px;
-  border: 1px solid var(--agui-border);
-  border-radius: 3px;
-  background: var(--agui-surface-raised);
+  padding: 2px 8px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  background: var(--agui-button-bg);
   color: var(--agui-fg);
   cursor: pointer;
 }
 
 .agui-drop__pick:hover {
   background: var(--agui-hover);
-}
-
-.agui-drop__pick:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
 }
 
 /*
@@ -1030,13 +1210,13 @@ li[data-severity='warning'] .agui-detail__severity {
   max-height: 12em;
   overflow-y: auto;
   color: var(--agui-fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
 }
 
 /* --- Capture banner (P11, design §5) -------------------------------------
  * Three honest states plus phase 1's "no capture layer" one. Under P11 every
- * capture-off state carries the Enable button, so all three take the accent
- * tint of the offer variant — a quieter treatment for the weakest signal would
+ * capture-off state carries the Enable button, so all three take the strong
+ * border of the offer variant — a quieter treatment for the weakest signal would
  * re-introduce exactly the "nothing here" reading P11 removed from the words.
  * The info variant, which has no action, stays untinted.
  */
@@ -1051,7 +1231,7 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-banner--offer {
-  border-color: var(--agui-accent);
+  border-color: var(--agui-fg);
 }
 
 .agui-banner__head {
@@ -1066,27 +1246,22 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-banner code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
 }
 
 .agui-banner__action {
   font: inherit;
   margin-top: 8px;
-  padding: 3px 12px;
-  border: 1px solid var(--agui-accent);
-  border-radius: 3px;
-  background: var(--agui-surface-raised);
-  color: var(--agui-accent);
+  padding: 4px 12px;
+  border: 1px solid var(--agui-pressed-bg);
+  border-radius: 6px;
+  background: var(--agui-pressed-bg);
+  color: var(--agui-pressed-fg);
   cursor: pointer;
 }
 
 .agui-banner__action:hover {
-  background: var(--agui-hover);
-}
-
-.agui-banner__action:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  background: var(--agui-pressed-hover);
 }
 
 /* --- Session tab ---------------------------------------------------------
@@ -1163,7 +1338,7 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-session__agent-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   color: var(--agui-fg);
 }
 
@@ -1179,10 +1354,10 @@ li[data-severity='warning'] .agui-detail__severity {
 
 /* An absence, drawn as one. The runtime authored no description; that is not the
  * same as a description this panel failed to read, and it must not look like a
- * value. Same rule the Runs table applies to an unmeasurable duration. */
+ * value. Same rule the Runs table applies to an unmeasurable duration. The italic is
+ * the whole mark: fading the muted grey as well takes it below 4.5:1. */
 .agui-session__agent-description[data-known='false'] {
   font-style: italic;
-  opacity: 0.75;
 }
 
 .agui-session__note {
@@ -1192,7 +1367,7 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-session__note code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
 }
 
 /* --- App shell -----------------------------------------------------------
@@ -1246,7 +1421,7 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-app__tabpanel:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -1276,16 +1451,16 @@ li[data-severity='warning'] .agui-detail__severity {
 /* Matches .agui-banner__action, minus its top margin: this one sits inline in a sentence. */
 .agui-app__note-action {
   font: inherit;
-  padding: 1px 8px;
-  border: 1px solid var(--agui-accent);
-  border-radius: 3px;
-  background: var(--agui-surface-raised);
-  color: var(--agui-accent);
+  padding: 2px 8px;
+  border: 1px solid var(--agui-pressed-bg);
+  border-radius: 6px;
+  background: var(--agui-pressed-bg);
+  color: var(--agui-pressed-fg);
   cursor: pointer;
 }
 
 .agui-app__note-action:hover {
-  background: var(--agui-hover);
+  background: var(--agui-pressed-hover);
 }
 
 /* --- Empty states -------------------------------------------------------- */
@@ -1313,7 +1488,7 @@ li[data-severity='warning'] .agui-detail__severity {
  * the only place `<code>` appears with no ancestor of its own.
  */
 code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 0.95em;
 }
 
@@ -1428,29 +1603,11 @@ code {
  * and, next milestone, State.
  *
  * The type colours are the whole point of drawing a tree rather than printing
- * `JSON.stringify`: `24` and `"24"` must not look alike. Contrast measured
- * against `--agui-surface` in both schemes; the weakest pair is the number hue
- * at 4.62:1 (light) and 5.10:1 (dark).
+ * `JSON.stringify`: `24` and `"24"` must not look alike.
  * ------------------------------------------------------------------------- */
 
-:root {
-  --agui-json-key: #8430ce;
-  --agui-json-string: #0b7261;
-  --agui-json-number: #1451b4;
-  --agui-json-keyword: #a3401b;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --agui-json-key: #c58af9;
-    --agui-json-string: #78d9c0;
-    --agui-json-number: #8ab4f8;
-    --agui-json-keyword: #f8a978;
-  }
-}
-
 .agui-json-tree {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   line-height: 1.6;
   /* A wire value has no width limit. It wraps rather than pushing the pane wide,
@@ -1494,6 +1651,12 @@ code {
   background: var(--agui-row-hover);
 }
 
+/* Inside, because a tree fills the box it is in, and a box that scrolls clips a ring drawn outside. */
+.agui-json-node__toggle:focus-visible {
+  outline: 2px solid var(--agui-focus);
+  outline-offset: -2px;
+}
+
 .agui-json-node__caret {
   width: 10px;
   flex: none;
@@ -1530,11 +1693,9 @@ code {
 /* ---------------------------------------------------------------------------
  * Messages tab (requirements §9.4, design decisions M1–M5).
  *
- * The colours carry claims, so each is stated in both schemes and none of them
- * is the only signal: every tinted row also carries a phrase. `data-args` is
- * the M2 verdict and `data-flag="streaming"` is M4's, and both were measured
- * against the surface they sit on — the weakest pair is the streaming flag at
- * 4.68:1 (light) and 5.21:1 (dark).
+ * The colours carry claims, so none of them is the only signal: every tinted row
+ * also carries a phrase. `data-args` is the M2 verdict and `data-flag="streaming"`
+ * is M4's.
  * ------------------------------------------------------------------------- */
 
 .agui-messages {
@@ -1569,8 +1730,9 @@ code {
   font-weight: 600;
 }
 
-.agui-messages__run-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.agui-messages__run-id,
+.agui-messages__thread-id {
+  font-family: var(--agui-font-mono);
 }
 
 .agui-messages__run-thread {
@@ -1600,14 +1762,18 @@ code {
   font-weight: 400;
 }
 
+/* The rules between rows are borders, not a coloured ground showing through a gap: a failed row's tint
+   is translucent, so it would mix with that ground instead of with the panel's. */
 .agui-messages__list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
-  background: var(--agui-border);
+}
+
+.agui-messages__list > * + * {
+  border-top: 1px solid var(--agui-border);
 }
 
 .agui-msg,
@@ -1633,7 +1799,7 @@ code {
 .agui-tool__id,
 .agui-tool__parent {
   color: var(--agui-fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
 }
 
@@ -1644,9 +1810,10 @@ code {
 }
 
 /* A turn read out of the request body, not off the stream. Attribution is the
-   tab's subject, so the two are never drawn alike. */
+   tab's subject, so the two are never drawn alike. The edge is neutral because the
+   kind colours belong to things the stream sent. */
 .agui-msg--input {
-  border-left: 3px solid var(--agui-bar-run);
+  border-left: 3px solid var(--agui-button-border);
 }
 
 .agui-msg__origin {
@@ -1672,10 +1839,10 @@ code {
 
 .agui-msg__locate {
   margin-left: auto;
-  padding: 1px 8px;
-  border: 1px solid var(--agui-border);
-  border-radius: 3px;
-  background: var(--agui-surface);
+  padding: 2px 8px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  background: var(--agui-button-bg);
   color: var(--agui-fg);
   font: inherit;
   font-size: 11px;
@@ -1711,7 +1878,7 @@ code {
   padding: 4px 6px;
   border-radius: 3px;
   background: var(--agui-surface);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1719,7 +1886,7 @@ code {
 
 /* M3: reasoning is visually distinct and collapsed by default. */
 .agui-msg[data-kind='reasoning'] {
-  border-left: 3px solid var(--agui-bar-step);
+  border-left: 3px solid var(--agui-bar-message);
   background: var(--agui-surface);
 }
 
@@ -1791,7 +1958,7 @@ code {
 .agui-tool__error {
   margin: 4px 0 0;
   color: var(--agui-severity-error);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
 }
 
@@ -1859,8 +2026,9 @@ code {
   font-weight: 600;
 }
 
-.agui-state__run-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.agui-state__run-id,
+.agui-state__thread-id {
+  font-family: var(--agui-font-mono);
 }
 
 .agui-state__run-thread,
@@ -1912,7 +2080,8 @@ code {
   gap: 2px;
   align-items: stretch;
   margin: 8px;
-  padding: 3px;
+  /* Room for the selected tick's mark and the focus ring around it: this box clips at its edge. */
+  padding: 4px;
   border-radius: 3px;
   background: var(--agui-track);
   overflow-x: auto;
@@ -1934,7 +2103,7 @@ code {
   color: var(--agui-fg-muted);
   font: inherit;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
   cursor: pointer;
 }
@@ -1944,8 +2113,8 @@ code {
 }
 
 /* A snapshot is where state was DECLARED rather than derived, so it reads as a
-   landmark. Tinted rather than outlined: the accent outline below is what says
-   "selected", and two accent-edged ticks in one strip is a strip that cannot say
+   landmark. Tinted rather than ringed: the yellow ring below is what says
+   "selected", and two ringed ticks in one strip is a strip that cannot say
    which position the reader is on. */
 .agui-scrub__tick[data-kind='snapshot'] {
   background: var(--agui-severity-info-bg);
@@ -1959,9 +2128,25 @@ code {
   color: var(--agui-bg);
 }
 
+/* A shadow rather than an outline, because the focused tick is always the selected one: the outline is
+   the focus ring, and it goes around this instead of replacing it. */
 .agui-scrub__tick[aria-checked='true'] {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  box-shadow: 0 0 0 2px var(--agui-accent);
+}
+
+/* Forced colours drop every shadow, and with it the mark above. Stated before the focus ring's rule, which
+   has the same weight, so a focused tick still draws the ring. */
+@media (forced-colors: active) {
+  .agui-scrub__tick[aria-checked='true'] {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Above the next tick, which would otherwise be painted over the ring. */
+.agui-scrub__tick:focus-visible {
+  position: relative;
+  outline: 2px solid var(--agui-focus);
+  z-index: 1;
 }
 
 /* ── The selected frame ─────────────────────────────────────────────────── */
@@ -2005,16 +2190,16 @@ code {
 .agui-state__frame-seq,
 .agui-state__frame-time {
   color: var(--agui-fg-muted);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
 }
 
 .agui-state__locate {
   margin-left: auto;
-  padding: 1px 8px;
-  border: 1px solid var(--agui-border);
-  border-radius: 3px;
-  background: var(--agui-surface);
+  padding: 2px 8px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  background: var(--agui-button-bg);
   color: var(--agui-fg);
   font: inherit;
   font-size: 11px;
@@ -2085,7 +2270,7 @@ code {
 .agui-op__path,
 .agui-op__from {
   color: var(--agui-json-key);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   overflow-wrap: anywhere;
 }
@@ -2100,7 +2285,7 @@ code {
   padding: 4px 6px;
   border-radius: 3px;
   background: var(--agui-bg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2162,11 +2347,14 @@ code {
 }
 
 .agui-runs__table {
-  --agui-runs-columns: minmax(110px, 1.6fr) minmax(90px, 1.2fr) minmax(90px, 1.2fr) 92px 96px 96px
-    72px 72px;
+  --agui-runs-columns: minmax(110px, 1.6fr) minmax(90px, 1.2fr) minmax(90px, 1.2fr) 92px 80px 80px
+    64px 64px;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
+  /* Never narrower than the columns, so in a narrow panel the tab scrolls sideways to the last one.
+     The rows are clipped at the table's own width. */
+  min-width: min-content;
   min-height: 0;
 }
 
@@ -2228,7 +2416,7 @@ code {
 }
 
 .agui-runs__row:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -2263,13 +2451,20 @@ code {
 .agui-runs__cell[data-known='false'] {
   color: var(--agui-fg-muted);
   font-style: italic;
+  /* The slant carries the last letter past the box, and `hidden` would cut it off. */
+  overflow: clip;
+  overflow-clip-margin: 2px;
+}
+
+.agui-runs__cell[data-column='thread'][data-known='true'] {
+  font-family: var(--agui-font-mono);
 }
 
 .agui-runs__cell[data-column='run'] {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
 }
 
 .agui-runs__run-id {
@@ -2286,7 +2481,7 @@ code {
   background: var(--agui-severity-info-bg);
   color: var(--agui-severity-info);
   font-family: inherit;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 /* An outcome is not a neutral label: `error` and `aborted` are how a run went wrong, and
@@ -2330,8 +2525,9 @@ code {
 /*
  * A matrix per agent instance: signal names down the side, Threadplane events across the top in
  * `seq` order, a filled cell where that event wrote that signal. Every colour is a token, so both
- * schemes follow the DevTools theme unchanged. The lit fill is `--agui-accent` — a lit cell is a
- * fact about the app, not a finding, so it never borrows the danger or severity colours.
+ * schemes follow the DevTools theme unchanged. The lit fill is the text colour — a lit cell is a
+ * fact about the app, not a finding, so it never borrows the danger or severity colours, and not a
+ * selection, so it is not the accent either: that is what marks the selected column behind it.
  */
 .agui-signals {
   padding: 8px 12px 16px;
@@ -2371,6 +2567,10 @@ code {
   font-weight: 600;
 }
 
+.agui-signals__agent-id {
+  font-family: var(--agui-font-mono);
+}
+
 .agui-signals__scroll {
   max-width: 100%;
   overflow-x: auto;
@@ -2393,7 +2593,7 @@ code {
   border-right: 1px solid var(--agui-border);
   background: var(--agui-surface);
   color: var(--agui-fg);
-  font-weight: 500;
+  font-weight: 400;
   text-align: left;
   white-space: nowrap;
 }
@@ -2407,7 +2607,7 @@ code {
 
 .agui-signals__rowhead {
   height: 18px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
 }
 
@@ -2436,7 +2636,7 @@ code {
   background: transparent;
   color: var(--agui-fg-muted);
   font: inherit;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   line-height: 18px;
   white-space: nowrap;
@@ -2452,7 +2652,7 @@ code {
 }
 
 .agui-signals__col:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -2474,9 +2674,14 @@ code {
 }
 
 .agui-signals__cell[data-lit='true'] {
-  background: var(--agui-accent);
+  background: var(--agui-fg);
   background-clip: content-box;
   padding: 3px;
+}
+
+/* The lit fill replaces the column's tint, so the tint is drawn back in the padding around the mark. */
+.agui-signals__cell[data-selected='true'][data-lit='true'] {
+  box-shadow: inset 0 0 0 3px var(--agui-row-selected);
 }
 
 /* Present for a screen reader, which cannot see the fill. */
@@ -2501,7 +2706,8 @@ code {
   gap: 12px;
   height: 100%;
   min-height: 0;
-  padding: 8px 12px 16px;
+  /* No bottom padding here: the columns scroll, and it would cut them off above the panel's edge. */
+  padding: 8px 12px 0;
   box-sizing: border-box;
   color: var(--agui-fg);
 }
@@ -2518,6 +2724,9 @@ code {
 
 .agui-ui__main {
   min-width: 0;
+  /* Four pixels wider than its column on each side, so that a focus ring at either edge is not clipped. */
+  margin: 0 -4px;
+  padding: 0 4px 16px;
   overflow-y: auto;
 }
 
@@ -2568,7 +2777,7 @@ code {
 .agui-ui__id,
 .agui-ui__type,
 .agui-ui__catalog-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
 }
 
@@ -2605,13 +2814,13 @@ code {
   padding: 0 5px;
   border: 1px solid currentcolor;
   border-radius: 8px;
-  font-size: 10px;
+  font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.03em;
 }
 
 .agui-ui__basis[data-basis='exact'] {
-  color: var(--agui-accent);
+  color: var(--agui-fg);
 }
 
 .agui-ui__basis[data-basis='inferred'],
@@ -2660,7 +2869,7 @@ code {
 }
 
 .agui-ui__node:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -2698,8 +2907,7 @@ code {
 }
 
 .agui-ui__badge[data-state='rendered'] {
-  border-color: var(--agui-bar-tool);
-  color: var(--agui-bar-tool);
+  color: var(--agui-fg);
 }
 
 .agui-ui__badge[data-state='fallback'] {
@@ -2752,15 +2960,10 @@ code {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--agui-accent);
+  color: var(--agui-fg);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
-}
-
-.agui-ui__link:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
 }
 
 .agui-ui__details {
@@ -2771,7 +2974,9 @@ code {
   border-radius: 4px;
   background: var(--agui-surface);
   align-self: start;
-  max-height: 100%;
+  /* The space below is part of the height, or a stacked row sized to this box would cut it short. */
+  margin-bottom: 16px;
+  max-height: calc(100% - 16px);
   box-sizing: border-box;
 }
 
@@ -2839,8 +3044,8 @@ code {
   font: inherit;
   color: var(--agui-fg);
   background: var(--agui-surface-raised);
-  border: 1px solid var(--agui-border);
-  border-radius: 3px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
 }
 
 .agui-simulate__editor-label {
@@ -2855,7 +3060,7 @@ code {
   width: 100%;
   margin-top: 4px;
   padding: 6px 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--agui-font-mono);
   font-size: 11px;
   line-height: 1.45;
   resize: vertical;
@@ -2891,21 +3096,29 @@ code {
 .agui-simulate__arm-button,
 .agui-simulate__cancel {
   font: inherit;
-  padding: 3px 14px;
-  border: 1px solid var(--agui-accent);
-  border-radius: 3px;
-  background: var(--agui-surface-raised);
-  color: var(--agui-accent);
+  padding: 4px 16px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  background: var(--agui-button-bg);
+  color: var(--agui-fg);
   cursor: pointer;
 }
 
-.agui-simulate__arm-button:hover:not(:disabled),
 .agui-simulate__cancel:hover {
   background: var(--agui-hover);
 }
 
+.agui-simulate__arm-button:not(:disabled) {
+  border-color: var(--agui-pressed-bg);
+  background: var(--agui-pressed-bg);
+  color: var(--agui-pressed-fg);
+}
+
+.agui-simulate__arm-button:hover:not(:disabled) {
+  background: var(--agui-pressed-hover);
+}
+
 .agui-simulate__arm-button:disabled {
-  border-color: var(--agui-border);
   color: var(--agui-fg-muted);
   cursor: not-allowed;
 }
@@ -2940,11 +3153,12 @@ code {
 
 .agui-simulate__arm[data-state='armed'],
 .agui-simulate__arm[data-state='sent'] {
-  border-left-color: var(--agui-accent);
+  border-left-color: var(--agui-fg);
 }
 
+/* Its script is already playing, so quieter than one still waiting for a run. */
 .agui-simulate__arm[data-state='consumed'] {
-  border-left-color: var(--agui-bar-tool);
+  border-left-color: var(--agui-fg-muted);
 }
 
 .agui-simulate__arm[data-state='rejected'],
@@ -2969,7 +3183,7 @@ code {
 
 .agui-simulate__cancel {
   margin-left: auto;
-  padding: 1px 10px;
+  padding: 2px 8px;
 }
 
 .agui-simulate__arm-history,
