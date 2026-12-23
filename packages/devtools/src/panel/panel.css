@@ -243,6 +243,11 @@ th {
   outline-offset: 2px;
 }
 
+/* The browser's own grey is the same in both themes, and too faint on the dark ground. */
+::placeholder {
+  color: var(--agui-fg-muted);
+}
+
 /* A ticked box is a pressed state, so it is filled like one rather than in the browser's blue. */
 input[type='checkbox'] {
   accent-color: var(--agui-pressed-bg);
@@ -2663,7 +2668,8 @@ code {
   gap: 12px;
   height: 100%;
   min-height: 0;
-  padding: 8px 12px 16px;
+  /* No bottom padding here: the columns scroll, and it would cut them off above the panel's edge. */
+  padding: 8px 12px 0;
   box-sizing: border-box;
   color: var(--agui-fg);
 }
@@ -2680,6 +2686,7 @@ code {
 
 .agui-ui__main {
   min-width: 0;
+  padding-bottom: 16px;
   overflow-y: auto;
 }
 
@@ -2927,7 +2934,7 @@ code {
   border-radius: 4px;
   background: var(--agui-surface);
   align-self: start;
-  max-height: 100%;
+  max-height: calc(100% - 16px);
   box-sizing: border-box;
 }
 

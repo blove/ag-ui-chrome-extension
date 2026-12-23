@@ -204,6 +204,18 @@ describe('summarizeEvent', () => {
     expect(summary.startsWith('m_1 · "xxx')).toBe(true);
   });
 
+  it('marks truncated JSON with an ellipsis, alone or after an id', () => {
+    const snapshot = { items: Array.from({ length: 200 }, (_, i) => i) };
+    for (const event of [
+      { type: 'STATE_SNAPSHOT', snapshot },
+      { type: 'STATE_SNAPSHOT', messageId: 'm_1', snapshot },
+    ]) {
+      const summary = summarizeEvent(eventRecord(event));
+      expect(summary.length).toBe(80);
+      expect(summary.endsWith('…')).toBe(true);
+    }
+  });
+
   it('never truncates in the middle of a surrogate pair', () => {
     const summary = summarizeEvent(
       eventRecord({ type: 'TEXT_MESSAGE_CONTENT', delta: `${'a'.repeat(77)}😀😀` }),

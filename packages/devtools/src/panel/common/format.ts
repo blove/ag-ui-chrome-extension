@@ -202,7 +202,7 @@ function renderValue(value: unknown): string {
     // cope with structure as well as strings.
     const json = JSON.stringify(value);
     if (json === undefined) return '';
-    return sliceUnits(collapse(json), MAX_SUMMARY_CHARS);
+    return truncate(collapse(json), MAX_SUMMARY_CHARS);
   } catch {
     // Circular structures reach here; a summary is never worth throwing over.
     return '[unserializable]';

@@ -189,6 +189,12 @@ test('every focus ring is drawn in the focus colour', () => {
   }
 });
 
+/** The browser's own placeholder grey is one value for both themes, and 4.1:1 on the dark ground. */
+test('placeholders are drawn in the muted colour', () => {
+  const rule = panelRules.find(({ selectors }) => selectors.includes('::placeholder'));
+  expect(rule?.declarations.get('color')).toBe('var(--agui-fg-muted)');
+});
+
 /**
  * Opacity fades text with everything else in the element, and a ratio taken from `color` misses it.
  * Contrast does not apply to a disabled control, so those are the only rules that may use it.
