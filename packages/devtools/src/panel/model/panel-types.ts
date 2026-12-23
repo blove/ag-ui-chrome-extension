@@ -66,6 +66,13 @@ export interface BinaryTransport {
   bytes: number;
 }
 
+/**
+ * The ids in `tabs/registry.ts`, written out rather than derived from it.
+ *
+ * Deriving them makes this file import the registry, and so every tab module: the harness, which
+ * imports this file for its data model, then typechecks the whole panel and fails on `chrome`.
+ * `registry.test.ts` fails the typecheck when the two lists differ.
+ */
 export type TabId = 'timeline' | 'runs' | 'state' | 'messages' | 'ui' | 'signals' | 'simulate' | 'session';
 
 /** `null` means "all runs". */

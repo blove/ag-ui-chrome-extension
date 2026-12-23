@@ -23,6 +23,7 @@ import type { PanelState } from '../../model/panel-types';
 import type { PanelStore } from '../../model/store';
 import { selectScope, selectSeq, selectTab } from '../../model/store';
 import { usePanelState } from '../../model/use-panel-state';
+import type { TabContext, TabDescriptor } from '../tab-context';
 import type { FrameMark, OpView } from './frames';
 import { FAILURE_TEXT, frameMarks, opViews, resolveIndex } from './frames';
 
@@ -421,3 +422,10 @@ export function State({ store }: StateProps): JSX.Element {
     </section>
   );
 }
+
+export const stateTab = {
+  id: 'state',
+  label: 'State',
+  order: 2,
+  render: ({ store }: TabContext): JSX.Element => <State store={store} />,
+} as const satisfies TabDescriptor;

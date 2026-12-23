@@ -5,24 +5,17 @@ import { inspectedOriginChanged, raiseSignal, selectTab, setCapture, setFramewor
 import { useLiveCapture, type EnableStatus } from './capture/use-live-capture';
 import { usePanelState } from './model/use-panel-state';
 import { applyLoaded } from './import/apply-loaded';
-import { DropZone } from './import/drop-zone';
 import type { LoadedCapture } from './import/load-jsonl';
 import { loadJsonl } from './import/load-jsonl';
 import { observeNetwork, probeFramework } from './capture/detect';
 import { CaptureBanner } from './capture/capture-status';
 import { ScopeBar } from './shell/scope-bar';
 import { RunSelector } from './shell/run-selector';
-import { TabStrip, tabPanelId } from './shell/tab-strip';
+import { TabStrip } from './shell/tab-strip';
 import { Toolbar } from './shell/toolbar';
-import { Timeline } from './tabs/timeline/timeline';
-import { Messages } from './tabs/messages/messages';
-import { Runs } from './tabs/runs/runs';
-import { State } from './tabs/state/state';
-import { Session } from './tabs/session/session';
-import { Signals } from './tabs/signals/signals';
-import { Ui } from './tabs/ui/ui';
+import { tabById, tabPanelId } from './tabs/registry';
+import type { TabContext } from './tabs/tab-context';
 import { DeveloperModeBanner } from './simulate/developer-mode';
-import { Simulate } from './simulate/simulate';
 import { isWebOrigin } from '../core/simulate/developer-mode';
 
 /**
@@ -193,51 +186,14 @@ export function App({ store }: { store: PanelStore }): JSX.Element {
     store.update((s) => applyLoaded(s, loaded, filename, importedAtMs));
   };
 
-  let body: JSX.Element;
-  switch (state.tab) {
-    case 'timeline':
-      body =
-        state.records.length === 0 ? (
-          <section class="agui-empty" aria-label="No capture loaded">
-            <h2 class="agui-empty__title">Nothing to inspect yet</h2>
-            <p class="agui-empty__detail">
-              Import a <code>.agui.jsonl</code> capture to inspect a stream. Requirements §10 makes
-              this file the shareable bug report: it loads read-only with every tab working.
-            </p>
-            <DropZone store={store} onLoaded={commit} />
-          </section>
-        ) : (
-          <Timeline store={store} />
-        );
-      break;
-    case 'session':
-      body = <Session store={store} onLoaded={commit} onSetDeveloperMode={live.setDeveloperMode} />;
-      break;
-    case 'runs':
-      body = <Runs store={store} />;
-      break;
-    case 'state':
-      body = <State store={store} />;
-      break;
-    case 'messages':
-      body = <Messages store={store} />;
-      break;
-    case 'ui':
-      body = <Ui store={store} />;
-      break;
-    case 'signals':
-      body = <Signals store={store} />;
-      break;
-    case 'simulate':
-      body = (
-        <Simulate
-          store={store}
-          onSetDeveloperMode={live.setDeveloperMode}
-          {...(state.capture.kind === 'on' && live.connected ? { onArm: live.arm, onDisarm: live.disarm } : {})}
-        />
-      );
-      break;
-  }
+  const tab = tabById(state.tab);
+  const ctx: TabContext = {
+    store,
+    onLoaded: commit,
+    onSetDeveloperMode: live.setDeveloperMode,
+    ...(state.capture.kind === 'on' && live.connected ? { onArm: live.arm, onDisarm: live.disarm } : {}),
+  };
+  const body = tab.emptyState?.(state, ctx) ?? tab.render(ctx);
 
   return (
     <div class="agui-app">
@@ -310,8 +266,8 @@ export function App({ store }: { store: PanelStore }): JSX.Element {
         <div
           class="agui-app__tabpanel"
           role="tabpanel"
-          id={tabPanelId(state.tab)}
-          aria-labelledby={`agui-tab-${state.tab}`}
+          id={tabPanelId(tab.id)}
+          aria-labelledby={`agui-tab-${tab.id}`}
           tabIndex={0}
         >
           {body}

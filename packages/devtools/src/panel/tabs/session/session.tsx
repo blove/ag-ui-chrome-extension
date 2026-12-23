@@ -10,6 +10,7 @@ import { applyLoaded } from '../../import/apply-loaded';
 import { ExportPanel } from '../../export/export-panel';
 import type { ExportIo } from '../../export/download';
 import { DeveloperModeSwitch } from '../../simulate/developer-mode';
+import type { TabContext, TabDescriptor } from '../tab-context';
 
 export interface SessionProps {
   store: PanelStore;
@@ -331,3 +332,12 @@ export function Session({ store, onLoaded, exportIo, onSetDeveloperMode }: Sessi
     </section>
   );
 }
+
+export const sessionTab = {
+  id: 'session',
+  label: 'Session',
+  order: 7,
+  render: ({ store, onLoaded, onSetDeveloperMode }: TabContext): JSX.Element => (
+    <Session store={store} onLoaded={onLoaded} onSetDeveloperMode={onSetDeveloperMode} />
+  ),
+} as const satisfies TabDescriptor;

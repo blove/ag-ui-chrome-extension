@@ -21,6 +21,7 @@ import {
 import type { PanelStore } from '../model/store';
 import { noteArm } from '../model/store';
 import { usePanelState } from '../model/use-panel-state';
+import type { TabContext, TabDescriptor } from '../tabs/tab-context';
 import { DeveloperModeSwitch } from './developer-mode';
 import {
   ADAPTER_LABELS,
@@ -250,3 +251,13 @@ export function Simulate({ store, onArm, onDisarm, onSetDeveloperMode }: Simulat
     </section>
   );
 }
+
+/** §14.4, design R9. Always present; Arm stays disabled, with the reason, until Developer mode is on. */
+export const simulateTab = {
+  id: 'simulate',
+  label: 'Simulate',
+  order: 6,
+  render: ({ store, onSetDeveloperMode, onArm, onDisarm }: TabContext): JSX.Element => (
+    <Simulate store={store} onSetDeveloperMode={onSetDeveloperMode} onArm={onArm} onDisarm={onDisarm} />
+  ),
+} as const satisfies TabDescriptor;

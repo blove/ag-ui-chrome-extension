@@ -22,6 +22,7 @@ import type { PanelState } from '../../model/panel-types';
 import type { PanelStore } from '../../model/store';
 import { selectScope, selectSeq, selectTab } from '../../model/store';
 import { usePanelState } from '../../model/use-panel-state';
+import type { TabContext, TabDescriptor } from '../tab-context';
 import { RUN_COLUMNS, runRows, type RunRow } from './rows';
 
 export interface RunsProps {
@@ -219,3 +220,10 @@ export function Runs({ store }: RunsProps): JSX.Element {
     </section>
   );
 }
+
+export const runsTab = {
+  id: 'runs',
+  label: 'Runs',
+  order: 1,
+  render: ({ store }: TabContext): JSX.Element => <Runs store={store} />,
+} as const satisfies TabDescriptor;

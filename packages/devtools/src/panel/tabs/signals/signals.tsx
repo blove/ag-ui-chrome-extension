@@ -18,6 +18,7 @@ import type { PanelState } from '../../model/panel-types';
 import type { PanelStore } from '../../model/store';
 import { selectScope, selectSeq, selectTab } from '../../model/store';
 import { usePanelState } from '../../model/use-panel-state';
+import type { TabContext, TabDescriptor } from '../tab-context';
 import { columnLabel, MAX_COLUMNS, signalBlocks, type SignalBlock } from './matrix';
 
 /** G7, verbatim. Exported so the tests and the visual gate hold the exact wording. */
@@ -184,3 +185,11 @@ export function Signals({ store }: SignalsProps): JSX.Element {
     </section>
   );
 }
+
+/** Design G6. Always present, like the others: its empty state says what it needs (G7). */
+export const signalsTab = {
+  id: 'signals',
+  label: 'Signals',
+  order: 5,
+  render: ({ store }: TabContext): JSX.Element => <Signals store={store} />,
+} as const satisfies TabDescriptor;

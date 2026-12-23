@@ -21,6 +21,7 @@ import type { PanelState } from '../../model/panel-types';
 import type { PanelStore } from '../../model/store';
 import { selectScope, selectSeq, selectTab } from '../../model/store';
 import { usePanelState } from '../../model/use-panel-state';
+import type { TabContext, TabDescriptor } from '../tab-context';
 import { buildUiModel, NODE_STATE_LABEL, type UiNode, type UiRunGroup, type UiSurface } from './ui-model';
 
 /** Exported so the tests and the visual gate hold the exact wording. */
@@ -390,3 +391,14 @@ export function Ui({ store }: UiProps): JSX.Element {
     </section>
   );
 }
+
+/**
+ * UI inspector U6: generative-UI surfaces and their components. Always present; its empty state
+ * says what it lists.
+ */
+export const uiTab = {
+  id: 'ui',
+  label: 'UI',
+  order: 4,
+  render: ({ store }: TabContext): JSX.Element => <Ui store={store} />,
+} as const satisfies TabDescriptor;

@@ -26,6 +26,7 @@ import type { PanelState } from '../../model/panel-types';
 import type { PanelStore } from '../../model/store';
 import { selectScope, selectSeq, selectTab } from '../../model/store';
 import { usePanelState } from '../../model/use-panel-state';
+import type { TabContext, TabDescriptor } from '../tab-context';
 import type { ToolArgsStatus } from './conversation';
 import { conversation, toolArgsStatus } from './conversation';
 
@@ -400,3 +401,10 @@ export function Messages({ store }: MessagesProps): JSX.Element {
     </section>
   );
 }
+
+export const messagesTab = {
+  id: 'messages',
+  label: 'Messages',
+  order: 3,
+  render: ({ store }: TabContext): JSX.Element => <Messages store={store} />,
+} as const satisfies TabDescriptor;

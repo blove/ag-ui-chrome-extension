@@ -1,7 +1,10 @@
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import { useIsNarrow } from '../../common/layout';
+import { DropZone } from '../../import/drop-zone';
+import type { PanelState } from '../../model/panel-types';
 import type { PanelStore } from '../../model/store';
+import type { TabContext, TabDescriptor } from '../tab-context';
 import { EventDetail } from './event-detail';
 import { EventList } from './event-list';
 import { Waterfall } from './waterfall';
@@ -45,3 +48,21 @@ export function Timeline({ store }: TimelineProps): JSX.Element {
     </div>
   );
 }
+
+export const timelineTab = {
+  id: 'timeline',
+  label: 'Timeline',
+  order: 0,
+  emptyState: (state: PanelState, { store, onLoaded }: TabContext): JSX.Element | null =>
+    state.records.length === 0 ? (
+      <section class="agui-empty" aria-label="No capture loaded">
+        <h2 class="agui-empty__title">Nothing to inspect yet</h2>
+        <p class="agui-empty__detail">
+          Import a <code>.agui.jsonl</code> capture to inspect a stream. Requirements §10 makes
+          this file the shareable bug report: it loads read-only with every tab working.
+        </p>
+        <DropZone store={store} onLoaded={onLoaded} />
+      </section>
+    ) : null,
+  render: ({ store }: TabContext): JSX.Element => <Timeline store={store} />,
+} as const satisfies TabDescriptor;

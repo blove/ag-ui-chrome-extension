@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/preact';
-import { initialPanelState } from '../model/panel-types';
+import { initialPanelState, type TabId } from '../model/panel-types';
 import { createPanelStore, selectTab } from '../model/store';
+import { TABS } from '../tabs/registry';
 import { TabStrip } from './tab-strip';
 
 describe('TabStrip', () => {
@@ -40,7 +41,7 @@ describe('TabStrip', () => {
     expect(screen.getByRole('tab', { name: 'Session', selected: true })).toBeTruthy();
   });
 
-  it('keeps the deferred tabs selectable', () => {
+  it('selects Runs, State and Messages when clicked', () => {
     const store = createPanelStore(initialPanelState());
     render(<TabStrip store={store} />);
 
@@ -93,6 +94,38 @@ describe('TabStrip', () => {
     fireEvent.keyDown(strip, { key: 'End' });
     expect(store.get().tab).toBe('session');
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Session' }));
+  });
+
+  it('ArrowRight on the last tab selects the first', () => {
+    const last = TABS.at(-1)!;
+    const store = createPanelStore({ ...initialPanelState(), tab: last.id });
+    render(<TabStrip store={store} />);
+
+    fireEvent.keyDown(screen.getByRole('tablist'), { key: 'ArrowRight' });
+
+    expect(store.get().tab).toBe(TABS[0].id);
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: TABS[0].label }));
+  });
+
+  it('End selects the last registered tab', () => {
+    const last = TABS.at(-1)!;
+    const store = createPanelStore(initialPanelState());
+    render(<TabStrip store={store} />);
+
+    fireEvent.keyDown(screen.getByRole('tablist'), { key: 'End' });
+
+    expect(store.get().tab).toBe(last.id);
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: last.label }));
+  });
+
+  /** With no tab selected the roving tab stop is nowhere, and the keyboard cannot reach the strip. */
+  it('marks the first tab when the selected id is not registered', () => {
+    const store = createPanelStore({ ...initialPanelState(), tab: 'retired' as TabId });
+    render(<TabStrip store={store} />);
+
+    const first = screen.getByRole('tab', { selected: true });
+    expect(first.textContent).toBe(TABS[0].label);
+    expect(first.getAttribute('tabindex')).toBe('0');
   });
 
   it('follows a tab change made elsewhere in the panel', () => {

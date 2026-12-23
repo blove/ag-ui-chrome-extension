@@ -4,7 +4,7 @@ import { App } from './app';
 import { createPanelStore } from './model/store';
 import { initialPanelState } from './model/panel-types';
 import type { TabId } from './model/panel-types';
-import { tabPanelId } from './shell/tab-strip';
+import { tabPanelId, TABS } from './tabs/registry';
 
 const HAPPY =
   '{"kind":"event","connId":"c1","seq":1,"tMs":0,"event":{"type":"RUN_STARTED","threadId":"t_1","runId":"r_1"}}\n' +
@@ -43,6 +43,39 @@ interface EvalStub {
   /** Answer the marker probe, at the moment the test chooses — the two detectors race. */
   answerProbe: (result: unknown) => void;
 }
+
+interface PortStub {
+  readonly posted: unknown[];
+  /** Close the port as if the service worker had gone away. */
+  drop: () => void;
+}
+
+/** Give `App` a service worker to connect to; the shared stub has none on purpose. */
+function stubConnect(): PortStub {
+  const runtime = chrome.runtime as unknown as { connect?: () => unknown };
+  const onDrop = new Set<() => void>();
+  const posted: unknown[] = [];
+  runtime.connect = () => ({
+    postMessage: (command: unknown) => posted.push(command),
+    disconnect: () => {},
+    onMessage: { addListener: () => {}, removeListener: () => {} },
+    onDisconnect: {
+      addListener: (listener: () => void) => onDrop.add(listener),
+      removeListener: (listener: () => void) => onDrop.delete(listener),
+    },
+  });
+  restoreConnect = () => {
+    delete runtime.connect;
+  };
+  return { posted, drop: () => [...onDrop].forEach((listener) => listener()) };
+}
+
+/** Undo whatever `stubConnect` installed, even for a test that failed before it finished. */
+let restoreConnect: (() => void) | null = null;
+afterEach(() => {
+  restoreConnect?.();
+  restoreConnect = null;
+});
 
 /** Undo whatever `stubEval` installed, even for a test that failed before restoring it. */
 let restoreEval: (() => void) | null = null;
@@ -144,11 +177,20 @@ describe('App', () => {
    * silently lost its component would say so here rather than render blank.
    */
   it('has no placeholder left on any tab', () => {
-    for (const tab of ['timeline', 'runs', 'state', 'messages', 'ui', 'signals', 'simulate', 'session'] as TabId[]) {
+    for (const { id: tab } of TABS) {
       const view = render(<App store={createPanelStore({ ...initialPanelState(), tab })} />);
       expect(screen.queryByText(/not built yet/i)).toBeNull();
       view.unmount();
     }
+  });
+
+  it("an unknown saved tab renders the first tab's body", () => {
+    render(<App store={createPanelStore({ ...initialPanelState(), tab: 'retired' as TabId })} />);
+    expect(screen.getByText(/nothing to inspect yet/i)).toBeTruthy();
+    // The body and the strip must agree on which tab this is, or the panel is labelled by nothing.
+    const panel = screen.getByRole('tabpanel');
+    expect(panel.id).toBe(tabPanelId(TABS[0].id));
+    expect(panel.getAttribute('aria-labelledby')).toBe(screen.getByRole('tab', { selected: true }).id);
   });
 
   it('renders Runs on the runs tab', () => {
@@ -178,6 +220,34 @@ describe('App', () => {
     expect(screen.getByRole('region', { name: 'Simulate' })).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Arm' }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/Arming needs an inspected page/)).toBeTruthy();
+  });
+
+  /** An arm sent down no port vanishes without an answer, so Arm must not be offered without one. */
+  it('Simulate gets onArm only while capture is on and connected', async () => {
+    const origin = 'http://localhost:5173';
+    const arm = (): HTMLButtonElement => screen.getByRole('button', { name: 'Arm' }) as HTMLButtonElement;
+    const state = { ...initialPanelState(), tab: 'simulate' as const, developerModes: { [origin]: true } };
+
+    // Capture on, but no worker to connect to.
+    const offline = render(
+      <App store={createPanelStore({ ...state, capture: { kind: 'on', origin } })} />,
+    );
+    expect(arm().disabled).toBe(true);
+    expect(screen.getByText(/Arming needs the panel’s live connection/)).toBeTruthy();
+    offline.unmount();
+
+    const port = stubConnect();
+    const store = createPanelStore({ ...state, capture: { kind: 'on', origin } });
+    render(<App store={store} />);
+    await waitFor(() => expect(arm().disabled).toBe(false));
+    fireEvent.click(arm());
+    expect(port.posted).toContainEqual(expect.objectContaining({ kind: 'simulate.arm' }));
+
+    // The worker goes away while capture stays on.
+    act(() => port.drop());
+    expect(store.get().capture.kind).toBe('on');
+    expect(arm().disabled).toBe(true);
+    expect(screen.getByText(/Arming needs the panel’s live connection/)).toBeTruthy();
   });
 
   it('renders Session on the session tab', () => {
