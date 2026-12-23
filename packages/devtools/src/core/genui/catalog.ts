@@ -7,15 +7,16 @@
  * (`@copilotkit/a2ui-renderer` `extractCatalogComponentSchemas`; the middleware reads the same entry).
  * A Threadplane render report's registry (part A2) is exact too, names only.
  *
- * INFERRED otherwise: the basic catalog of the surface's A2UI version (v0.9, or 1.0 for Threadplane
- * since 0.4), which both frameworks register by default. It is
- * a guess about the app — an app is free to register more — so every finding made against it says
- * so. Threadplane's registry is never on the wire.
+ * INFERRED otherwise: the basic catalog of the surface's A2UI version (v0.9, or 1.0, Threadplane's
+ * default from 0.5.0-rc.0), which both frameworks register by default. It is a guess about the
+ * app — an app is free to register more — so every finding made against it says so. Threadplane's
+ * registry is never on the wire.
  *
  * Pure and Chrome-free.
  */
 import type { Run } from '../model/types';
-import type { GenuiFramework, GenuiRequest, GenuiSurface } from './extract';
+import { ownCatalogId } from './a2ui-v1';
+import type { GenuiComponent, GenuiFramework, GenuiRequest, GenuiSurface } from './extract';
 
 /** Threadplane's id for the basic catalog (`@threadplane/a2ui` `A2UI_BASIC_CATALOG_ID`). */
 export const THREADPLANE_BASIC_CATALOG_ID = 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json';
@@ -183,9 +184,11 @@ export interface CatalogContext {
  * - A Threadplane surface with a reported registry (`registryFor`, else `registry`): that registry
  *   (exact, names only).
  * - A CopilotKit surface whose run's request carried the schema context entry: that (exact).
- * - An A2UI v0.9 or 1.0 surface naming no catalog, or its own version's basic one: that basic catalog
- *   (inferred). A surface naming some other catalog is rendered with one we cannot see, so it gets none.
- * - json-render, A2UI v0.8, and a lifecycle-only placeholder: none.
+ * - An A2UI v0.9 surface naming no catalog, or a basic one: the basic catalog (inferred). A surface
+ *   naming some other catalog is rendered with one we cannot see, so it gets none.
+ * - An A2UI 1.0 surface that names the 1.0 basic catalog, or has a component that does: that catalog
+ *   (inferred). 1.0 has no default to fall back on.
+ * - json-render, A2UI v0.8 or an unknown version, and a lifecycle-only placeholder: none.
  */
 export function catalogForSurface(surface: GenuiSurface, context: CatalogContext): GenuiCatalog | undefined {
   const registry = surface.framework === 'threadplane' ? (context.registryFor?.(surface) ?? context.registry) : undefined;
@@ -197,7 +200,20 @@ export function catalogForSurface(surface: GenuiSurface, context: CatalogContext
     const exact = request === undefined ? undefined : contextCatalog(request.input);
     if (exact !== undefined) return exact;
   }
-  if (surface.a2uiVersion !== 'v0.9' && surface.a2uiVersion !== 'v1.0') return undefined;
-  const basic = basicCatalog(surface.framework, surface.a2uiVersion);
-  return surface.catalogId === undefined || basic.ids.includes(surface.catalogId) ? basic : undefined;
+  const { a2uiVersion, catalogId } = surface;
+  if (a2uiVersion !== 'v0.9' && a2uiVersion !== 'v1.0') return undefined;
+  const basic = basicCatalog(surface.framework, a2uiVersion);
+  if (catalogId !== undefined && basic.ids.includes(catalogId)) return basic;
+  if (a2uiVersion === 'v0.9') return catalogId === undefined ? basic : undefined;
+  return [...surface.components.values()].some(({ props }) => ownCatalogId(props) === basic.catalogId) ? basic : undefined;
+}
+
+/**
+ * Whether `catalog` is the one that says if `component` is known. A 1.0 component may name a
+ * catalog of its own, and the assumed one says nothing of a component that names another, or none.
+ */
+export function judges(catalog: GenuiCatalog, surface: GenuiSurface, component: GenuiComponent): boolean {
+  if (catalog.basis === 'exact' || surface.a2uiVersion !== 'v1.0') return true;
+  const named = ownCatalogId(component.props) ?? surface.catalogId;
+  return typeof named === 'string' && catalog.ids.includes(named);
 }

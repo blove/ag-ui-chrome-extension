@@ -93,15 +93,26 @@ describe('catalogForSurface, by A2UI version', () => {
   });
   const context = { runs: [], requests: [] };
 
-  it('assumes the 1.0 basic catalog for a 1.0 surface that names it, or names none', () => {
-    for (const catalogId of [A2UI_1_0_BASIC_CATALOG_ID, undefined]) {
-      const catalog = catalogForSurface(surface({ a2uiVersion: 'v1.0', ...(catalogId !== undefined ? { catalogId } : {}) }), context);
+  const naming = (props: Record<string, unknown>): GenuiSurface['components'] =>
+    new Map([['root', { id: 'root', type: 'Text', props, children: [], seq: 1 }]]);
+
+  it('assumes the 1.0 basic catalog for a 1.0 surface that names it, or whose components do', () => {
+    for (const named of [{ catalogId: A2UI_1_0_BASIC_CATALOG_ID }, { components: naming({ '@catalogId': A2UI_1_0_BASIC_CATALOG_ID }) }]) {
+      const catalog = catalogForSurface(surface({ a2uiVersion: 'v1.0', ...named }), context);
       expect(catalog?.basis).toBe('inferred');
       expect(catalog?.catalogId).toBe(A2UI_1_0_BASIC_CATALOG_ID);
       expect([...(catalog?.components.keys() ?? [])]).toEqual(Object.keys(BASIC_CATALOG_REQUIRED));
       // The one difference between the two versions' schemas.
       expect(catalog?.components.get('TextField')?.required).toEqual(['label', 'value']);
     }
+  });
+
+  it('assumes nothing for a 1.0 surface that names no catalog, which Threadplane 4690ae613 rejects (CATALOG_NOT_FOUND)', () => {
+    expect(catalogForSurface(surface({ a2uiVersion: 'v1.0', components: naming({}) }), context)).toBeUndefined();
+  });
+
+  it('assumes nothing for a version it does not know', () => {
+    expect(catalogForSurface(surface({ components: naming({}) }), context)).toBeUndefined();
   });
 
   it('assumes nothing for a surface that names a catalog its own version does not define', () => {

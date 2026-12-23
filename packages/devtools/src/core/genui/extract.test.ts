@@ -314,25 +314,16 @@ describe('extractSurfaces — tolerance', () => {
     ];
     const messages = new Map([
       say('m1', jsonl({ version: '1.0', createSurface: { surfaceId: 'new', catalogId: A2UI_1_0_BASIC_CATALOG_ID } }, { version: '1.0', updateComponents: { surfaceId: 'new', components } })),
-      say('m2', jsonl({ version: '1.0', updateComponents: { surfaceId: 'new-uncreated', components } })),
-      say('m3', jsonl({ version: 'v0.9', createSurface: { surfaceId: 'old' } })),
-      say('m4', jsonl({ updateComponents: { surfaceId: 'unversioned', components } })),
+      say('m2', jsonl({ version: 'v0.9', createSurface: { surfaceId: 'old' } })),
+      say('m3', jsonl({ updateComponents: { surfaceId: 'unversioned', components } })),
     ]);
     const { surfaces, findings } = extractSurfaces({ records: [], requests: [], runs: [run([1], { messages })] });
     expect(surfaces.map((surface) => [surface.id, surface.a2uiVersion, surface.catalogId, surface.root])).toEqual([
       ['new', 'v1.0', A2UI_1_0_BASIC_CATALOG_ID, 'root'],
-      ['new-uncreated', 'v1.0', undefined, 'root'],
       ['old', 'v0.9', undefined, undefined],
       ['unversioned', 'v0.9', undefined, 'root'],
     ]);
     expect(findings).toEqual([]);
-  });
-
-  it('gives a 1.0 surface streamed as partial args no v0.9 catalog of its own', () => {
-    const args = JSON.stringify({ envelopes: [{ version: '1.0', updateComponents: { surfaceId: 's', components: [{ id: 'root', component: 'Text', text: 'hi' }] } }] });
-    const records = [record(1, { type: 'CUSTOM', name: 'a2ui-partial', value: { tool_call_id: 'c', args_so_far: args } } as AguiEvent)];
-    const { surfaces } = extractSurfaces({ records, requests: [], runs: [run([1])] });
-    expect(surfaces.map((surface) => [surface.a2uiVersion, surface.catalogId])).toEqual([['v1.0', undefined]]);
   });
 
   it('reads A2UI and json-render from assistant text in the run model', () => {
