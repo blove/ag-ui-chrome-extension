@@ -14,7 +14,8 @@
  * problem there, not here.
  *
  *   1. PAINT — load the panel once per colour scheme, assert the document is actually painted
- *      and that the two schemes differ, and write a PNG each.
+ *      and that the two schemes differ, and write a PNG each. Then the same for every registered
+ *      tab with real content in it (`tab-<id>-<scheme>.png`), and that no focus ring is cut off.
  *   2. DATA  — drive the real UI: import the `happy-run` and `malformed` fixtures through the
  *      panel's own file input, assert the malformed capture annotates exactly the rows the
  *      validator flags and that the issue badge filters to them, and assert a partially decoded
@@ -42,14 +43,18 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Browser, BrowserContext, Page } from 'playwright';
 import { chromium } from 'playwright';
+import type { TabId } from '../src/panel/model/panel-types';
+import { TABS } from '../src/panel/tabs/registry';
 import {
   HARNESS_INSPECTED_ORIGIN,
   importFixture,
+  loadPanelFonts,
   openPanel,
   PANEL_PATH,
   SIGNALS_INSPECTED_ORIGIN,
   SIGNALS_SEED,
   GENUI_RENDER_REPORT,
+  type ShimKind,
   startServer,
 } from './panel-harness';
 
@@ -68,6 +73,41 @@ function seqsOf(page: Page, selector: string): Promise<number[]> {
   return page.$$eval(selector, (els) =>
     els.map((el) => Number(el.getAttribute('data-seq') ?? '-1')),
   );
+}
+
+/**
+ * The panel's text is drawn with the bundled fonts, not only styled with their names.
+ *
+ * Asked of the renderer, because nothing on the page can tell: `getComputedStyle` reports the stack
+ * whichever font won, and `document.fonts.check()` is true for a family that does not exist. A font
+ * that fails to load leaves a panel that looks fine in the system's font.
+ *
+ * Reads the empty state, whose heading is in one family and whose `<code>` is in the other.
+ */
+async function checkFontsRender(page: Page, where: string): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument');
+    for (const [selector, family] of [
+      ['.agui-empty__title', 'Archivo'],
+      ['.agui-empty__detail code', 'JetBrains Mono'],
+    ] as const) {
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+      if (nodeId === 0) {
+        fail(`no ${selector} at ${where}, so the ${family} text could not be checked.`);
+        continue;
+      }
+      const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+      if (fonts.length === 0 || !fonts.every((f) => f.isCustomFont && f.familyName.startsWith(family))) {
+        const drawn = fonts.map((f) => `${f.familyName}${f.isCustomFont ? '' : ' (system)'}`);
+        fail(`${selector} is drawn in ${drawn.join(', ') || 'no font'} at ${where}, not the bundled ${family}.`);
+      }
+    }
+  } finally {
+    await cdp.detach();
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -90,6 +130,7 @@ async function checkPaint(browser: Browser, origin: string, htmlMentionsCss: boo
     });
 
     await session.page.screenshot({ path: join(outDir, `panel-${scheme}.png`), fullPage: true });
+    await checkFontsRender(session.page, `the ${scheme} scheme`);
 
     if (session.errors.length > 0) {
       fail(`panel logged errors in ${scheme} scheme: ${session.errors.join(' | ')}`);
@@ -129,6 +170,186 @@ async function checkPaint(browser: Browser, origin: string, htmlMentionsCss: boo
   }
 
   return painted;
+}
+
+/** How to fill one tab with real content: a capture to import, or a stand-in live page, then what to click. */
+interface TabContent {
+  from: { capture: string } | { shim: ShimKind };
+  show: (page: Page) => Promise<void>;
+}
+
+/** Keyed by `TabId`, so a new tab does not compile until it says what it shows here. */
+const TAB_CONTENT: Record<TabId, TabContent> = {
+  timeline: {
+    from: { capture: join(packageRoot, 'listing/fixtures/demo.agui.jsonl') },
+    show: async (page) => {
+      await page.click('.agui-event-row[data-seq="10"]');
+      await page.waitForSelector('.agui-detail__payload');
+    },
+  },
+  runs: {
+    from: { capture: join(fixtureDir, 'runs-edge.agui.jsonl') },
+    show: async (page) => {
+      // Choosing a run leads to Timeline, so come back for the row it leaves marked.
+      await page.click('[data-testid="run-row-r_gamma"]');
+      await page.click('#agui-tab-runs');
+      await page.waitForSelector('.agui-runs__row[aria-current="true"]');
+    },
+  },
+  state: {
+    from: { capture: join(fixtureDir, 'state-edge.agui.jsonl') },
+    show: async (page) => {
+      await page.locator('.agui-scrub__tick[data-failed="true"]').first().click();
+      await page.waitForSelector('.agui-op[data-failed="true"]');
+    },
+  },
+  messages: {
+    from: { capture: join(fixtureDir, 'messages-edge.agui.jsonl') },
+    show: async (page) => {
+      await page.waitForSelector('.agui-tool[data-args="failed"]');
+    },
+  },
+  ui: {
+    from: { shim: 'devtools-live-genui' },
+    show: async (page) => {
+      await page.locator('.agui-ui__node[data-component]').nth(2).click();
+      await page.waitForSelector('.agui-ui__props');
+    },
+  },
+  signals: {
+    from: { shim: 'devtools-live-signals' },
+    show: async (page) => {
+      await page.locator('.agui-signals__col').first().click();
+      await page.click('#agui-tab-signals');
+      await page.waitForSelector('.agui-signals__cell[data-selected="true"]');
+    },
+  },
+  simulate: {
+    from: { shim: 'devtools-live-simulate' },
+    show: async (page) => {
+      await page.click('.agui-simulate input[role="switch"]');
+      await page.click('.agui-simulate__arm-button');
+      // The state it ends in. The one before lasts 300ms, which a loaded machine can miss.
+      await page.waitForSelector('.agui-simulate__arm[data-state="consumed"]');
+    },
+  },
+  session: {
+    from: { capture: join(fixtureDir, 'copilotkit-info.agui.jsonl') },
+    show: async (page) => {
+      await page.waitForSelector('.agui-session');
+    },
+  },
+};
+
+/** Every element of the open tab that draws text itself, in document order, with its text colour. */
+function tabText(page: Page): Promise<{ where: string; color: string }[]> {
+  return page.$$eval('.agui-app__tabpanel *', (els) =>
+    els
+      .filter((el) => el.getClientRects().length > 0)
+      .filter((el) => [...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && (n.textContent ?? '').trim() !== ''))
+      .map((el) => ({
+        where: `${el.className || el.tagName.toLowerCase()} ${JSON.stringify((el.textContent ?? '').slice(0, 30))}`,
+        color: getComputedStyle(el).color,
+      })),
+  );
+}
+
+/**
+ * Focus every control on screen in turn, and name each whose ring is missing or partly cut off.
+ *
+ * A ring is drawn outside its element, so any box that scrolls or clips cuts it where the element
+ * reaches that box's edge, and the stylesheet gives no sign of it. The panel is mostly such boxes.
+ */
+async function brokenFocusRings(page: Page): Promise<string[]> {
+  // The browser draws the ring for focus moved by a script only when the last input was a key.
+  await page.keyboard.press('Tab');
+  return page.evaluate(() => {
+    const broken = new Set<string>();
+    for (const el of document.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], [tabindex]')) {
+      el.focus();
+      if (document.activeElement !== el) continue; // Disabled, or not displayed.
+      const style = getComputedStyle(el);
+      const name = `.${el.className || el.tagName.toLowerCase()}`;
+      if (!el.matches(':focus-visible') || style.outlineStyle === 'none') {
+        broken.add(`${name} draws no ring`);
+        continue;
+      }
+      const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+      const box = el.getBoundingClientRect();
+      for (let around = el.parentElement; around !== null; around = around.parentElement) {
+        const { overflowX, overflowY } = getComputedStyle(around);
+        if (overflowX === 'visible' && overflowY === 'visible') continue;
+        const outer = around.getBoundingClientRect();
+        const left = outer.left + around.clientLeft;
+        const top = outer.top + around.clientTop;
+        const cut = [
+          top - (box.top - reach),
+          box.right + reach - (left + around.clientWidth),
+          box.bottom + reach - (top + around.clientHeight),
+          left - (box.left - reach),
+        ].map((px) => Math.max(0, Math.round(px * 10) / 10));
+        if (cut.some((px) => px > 0.5)) {
+          broken.add(`${name} loses ${cut.join('/')}px (top/right/bottom/left) of its ring to .${around.className}`);
+        }
+      }
+    }
+    return [...broken];
+  });
+}
+
+/**
+ * Every registered tab, with content, in both schemes.
+ *
+ * One panel per tab, switched from light to dark in place: that is what a panel does when the DevTools
+ * theme changes, and it is half the page loads. `checkPaint` above covers a panel that starts dark. The
+ * tabs run at the same time, each in its own context, to keep the gate short.
+ */
+async function checkTabs(browser: Browser, origin: string): Promise<void> {
+  await Promise.all(TABS.map(({ id }) => checkTab(browser, origin, id)));
+}
+
+async function checkTab(browser: Browser, origin: string, id: TabId): Promise<void> {
+  const { from, show } = TAB_CONTENT[id];
+  const session = await openPanel(browser, origin, { shim: 'shim' in from ? from.shim : 'no-devtools' });
+  const { page } = session;
+  try {
+    if ('capture' in from) await importFixture(page, from.capture);
+    await page.waitForSelector('.agui-event-row');
+    await page.click(`#agui-tab-${id}`);
+    await show(page);
+    const open = await page.getAttribute('[role="tab"][aria-selected="true"]', 'id');
+    if (open !== `agui-tab-${id}`) fail(`the ${id} tab was filled, but the panel is showing ${String(open)}.`);
+    // Off every control, so nothing is drawn hovered.
+    await page.mouse.move(700, 2);
+
+    const texts: { where: string; color: string }[][] = [];
+    for (const scheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.screenshot({ path: join(outDir, `tab-${id}-${scheme}.png`) });
+      texts.push(await tabText(page));
+    }
+    const [light = [], dark = []] = texts;
+    if (light.length < 5) {
+      fail(`the ${id} tab draws ${String(light.length)} pieces of text with real content in it. It is blank or nearly so.`);
+    }
+    // Text that keeps its colour while the ground turns over is unreadable in one of the two.
+    const fixed = light.filter((text, i) => text.color === dark[i]?.color).map(({ where }) => where);
+    if (fixed.length > 0) {
+      fail(`the ${id} tab draws text in the same colour in both schemes: ${fixed.slice(0, 5).join('; ')}`);
+    }
+
+    const rings = await brokenFocusRings(page);
+    if (rings.length > 0) fail(`focus is not fully visible on the ${id} tab: ${rings.join('; ')}`);
+
+    const offSite = session.requests.filter((url) => !url.startsWith(origin));
+    if (offSite.length > 0) fail(`the ${id} tab issued off-origin requests: ${offSite.join(', ')}`);
+    if (session.errors.length > 0) fail(`the ${id} tab logged errors: ${session.errors.join(' | ')}`);
+  } catch (error) {
+    // Usually a wait for content that never came. The tabs share one run, so say which it was.
+    fail(`the ${id} tab could not be shown with its content: ${String(error)}`);
+  } finally {
+    await session.close();
+  }
 }
 
 /**
@@ -1122,6 +1343,24 @@ async function checkState(browser: Browser, origin: string): Promise<void> {
     }
     await session.page.screenshot({ path: join(outDir, 'state-snapshot.png'), fullPage: true });
 
+    /* --- forced colours: the shown position is still marked ---------------- */
+    // They repaint every background and drop every shadow, so a mark made of either disappears.
+    await session.page.emulateMedia({ forcedColors: 'active' });
+    const [shown, other] = await session.page.evaluate(() => {
+      // The focus ring is an outline too, and would stand in for a missing mark.
+      (document.activeElement as HTMLElement | null)?.blur();
+      return ['true', 'false'].map((checked) => {
+        const tick = document.querySelector(`.agui-scrub__tick[aria-checked="${checked}"]`)!;
+        const { outlineStyle, outlineWidth, borderTopWidth, borderTopStyle } = getComputedStyle(tick);
+        return [outlineStyle, outlineWidth, borderTopWidth, borderTopStyle].join(' ');
+      });
+    });
+    if (shown === other) {
+      fail(`with forced colours on, the position being shown is drawn like every other one (${String(shown)}).`);
+    }
+    await session.page.locator('.agui-scrub').first().screenshot({ path: join(outDir, 'state-forced-colors.png') });
+    await session.page.emulateMedia({ forcedColors: 'none' });
+
     if (session.errors.length > 0) {
       fail(`State on a run whose patches failed logged errors: ${session.errors.join(' | ')}`);
     }
@@ -1665,6 +1904,221 @@ async function checkRuns(browser: Browser, origin: string): Promise<void> {
       fail(`Runs on a redacted capture logged errors: ${session.errors.join(' | ')}`);
     }
     await session.close();
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Phase 2d′ — a narrow panel                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** DevTools docked to the side of a laptop window. */
+const NARROW_WIDTH = 760;
+
+/**
+ * Nothing the reader needs runs off the right edge of a narrow panel, and the tabs do not move.
+ *
+ * Every other phase opens the panel at 1100px, where the run picker's popup and the last Runs column
+ * have room to spare. Both have run past the edge at this width.
+ */
+async function checkNarrow(browser: Browser, origin: string): Promise<void> {
+  const session = await openPanel(browser, origin, {
+    scheme: 'light',
+    viewport: { width: NARROW_WIDTH, height: 520 },
+  });
+  try {
+    const { page } = session;
+    await importFixture(page, join(fixtureDir, 'runs-edge.agui.jsonl'));
+
+    await page.click('.agui-run-selector__trigger');
+    await page.waitForSelector('.agui-run-option');
+    await expectInside(page, '.agui-run-selector__popup', 1, 'the open run picker');
+    await page.screenshot({ path: join(outDir, 'narrow-run-picker.png') });
+    await page.keyboard.press('Escape');
+
+    await openRuns(page);
+    // The heading and one cell for each of the four runs.
+    await expectInside(page, ".agui-runs [data-column='issues']", 5, 'the Runs table’s Issues column');
+    await page.screenshot({ path: join(outDir, 'narrow-runs.png') });
+
+    const tabs = page.locator('.agui-tabs__tab');
+    const widths = () => tabs.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width));
+    const before = await widths();
+    for (let i = 0; i < before.length; i++) {
+      await tabs.nth(i).click();
+      const after = await widths();
+      if (after.join() !== before.join()) {
+        fail(`selecting tab ${String(i + 1)} changed the tab widths from [${before.join(', ')}] to [${after.join(', ')}].`);
+      }
+    }
+
+    if (session.errors.length > 0) fail(`the narrow panel logged errors: ${session.errors.join(' | ')}`);
+  } finally {
+    await session.close();
+  }
+}
+
+/** Enough that the run picker has to scroll: it shows eight options. */
+const MANY_RUNS = 20;
+
+/**
+ * Arrow keys in the run picker keep the active option on screen.
+ *
+ * DOM focus never leaves the search box, so an active option out of view leaves nothing to see at all.
+ * The list decides where to scroll by counting rows of a stated height. When the options were drawn
+ * shorter than that, a long list scrolled to the wrong place on the way back up.
+ */
+async function checkRunPicker(browser: Browser, origin: string): Promise<void> {
+  const capture = join(outDir, 'many-runs.agui.jsonl');
+  const lines: unknown[] = [
+    {
+      kind: 'header',
+      schemaVersion: 1,
+      tool: 'ag-ui-devtools@0.3.0',
+      capturedAt: '2026-08-15T11:00:00.000Z',
+      url: 'http://localhost:3000/',
+      framework: 'react',
+      transport: 'sse',
+      redacted: [],
+    },
+  ];
+  for (let run = 1; run <= MANY_RUNS; run++) {
+    const connId = `c_${String(run)}`;
+    const ids = { threadId: `t_${String(run)}`, runId: `r_${String(run)}` };
+    const input = { ...ids, state: {}, messages: [], tools: [], context: [], forwardedProps: {} };
+    lines.push(
+      { kind: 'request', connId, tMs: run * 20, method: 'POST', url: '/agent', input },
+      { kind: 'event', connId, seq: run * 2 - 1, tMs: run * 20, event: { type: 'RUN_STARTED', ...ids } },
+      { kind: 'event', connId, seq: run * 2, tMs: run * 20 + 10, event: { type: 'RUN_FINISHED', ...ids } },
+    );
+  }
+  writeFileSync(capture, `${lines.map((line) => JSON.stringify(line)).join('\n')}\n`, 'utf8');
+
+  const session = await openPanel(browser, origin, { scheme: 'light' });
+  try {
+    const { page } = session;
+    await importFixture(page, capture);
+    if (await page.isVisible('.agui-app__load-error')) fail('the capture generated for the run picker does not decode.');
+    await page.click('.agui-run-selector__trigger');
+    // Focus moves to the search box just after the popup appears, and the first key must not beat it there.
+    await page.waitForSelector('.agui-run-selector__search:focus');
+
+    const names = ['All runs', ...Array.from({ length: MANY_RUNS }, (_, i) => `r_${String(i + 1)}`)];
+    const down = names.map((_, i) => i).slice(1);
+    const steps = [
+      ...down.map((index) => ({ key: 'ArrowDown', index })),
+      ...down.map((index) => ({ key: 'ArrowUp', index: index - 1 })).reverse(),
+    ];
+    for (const { key, index } of steps) {
+      await page.keyboard.press(key);
+      const name = names[index]!;
+      try {
+        await page.waitForFunction(
+          (expected) =>
+            document.querySelector('.agui-run-option[data-active="true"]')?.firstElementChild?.textContent === expected,
+          name,
+          { timeout: 5000 },
+        );
+      } catch {
+        fail(`${key} in the run picker did not make ${name} the active option.`);
+        break;
+      }
+      const outside = await page.$eval('.agui-run-selector .agui-vlist', (list) => {
+        const view = list.getBoundingClientRect();
+        const option = list.querySelector('.agui-run-option[data-active="true"]')!.getBoundingClientRect();
+        return Math.round(Math.max(view.top - option.top, option.bottom - view.bottom));
+      });
+      if (outside > 0) {
+        fail(
+          `${key} moved the run picker to ${name}, which is ${String(outside)}px outside the visible list. ` +
+            'Enter would choose a run the reader cannot see.',
+        );
+        break;
+      }
+      if (index === names.length - 1) await page.screenshot({ path: join(outDir, 'run-picker-end.png') });
+    }
+
+    const rings = await brokenFocusRings(page);
+    if (rings.length > 0) fail(`focus is not fully visible with the run picker open: ${rings.join('; ')}`);
+    if (session.errors.length > 0) fail(`the run picker logged errors: ${session.errors.join(' | ')}`);
+  } finally {
+    await session.close();
+  }
+}
+
+/**
+ * The UI tab's two columns use the height there is, side by side and stacked.
+ *
+ * Side by side, the list runs to the panel's bottom edge: space kept below it is a blank strip that cuts
+ * the rows off early. Stacked, in a panel narrower than the one above, the details sit in a row sized to
+ * their own content, and a height cap meant for the other layout cuts off the last line.
+ */
+async function checkUiLayout(browser: Browser, origin: string): Promise<void> {
+  const session = await openPanel(browser, origin, {
+    scheme: 'light',
+    viewport: { width: 1100, height: 760 },
+    shim: 'devtools-live-genui',
+  });
+  try {
+    const { page } = session;
+    await page.waitForSelector('.agui-event-row');
+    await page.click('#agui-tab-ui');
+    await page.locator('.agui-ui__node[data-component]').nth(2).click();
+
+    const wide = await page.$eval('.agui-ui', (ui) => {
+      const main = ui.querySelector('.agui-ui__main')!.getBoundingClientRect();
+      return {
+        beside: ui.querySelector('.agui-ui__details')!.getBoundingClientRect().left >= main.right,
+        short: ui.closest('.agui-app__tabpanel')!.getBoundingClientRect().bottom - main.bottom,
+      };
+    });
+    if (!wide.beside) fail('the UI tab is stacked at 1100px, so its side-by-side layout went unchecked.');
+    if (Math.abs(wide.short) > LAYOUT_TOLERANCE_PX) {
+      fail(`the UI tab’s list ends ${String(wide.short)}px above the bottom of the panel, not at it.`);
+    }
+
+    await page.setViewportSize({ width: 700, height: 760 });
+    const measured = await page.$eval('.agui-ui', (ui) => {
+      const main = ui.querySelector('.agui-ui__main')!.getBoundingClientRect();
+      const details = ui.querySelector('.agui-ui__details')!;
+      const box = details.getBoundingClientRect();
+      return {
+        stacked: box.top >= main.bottom,
+        hidden: details.scrollHeight - details.clientHeight,
+        gap: ui.getBoundingClientRect().bottom - box.bottom,
+      };
+    });
+    if (!measured.stacked) fail('the UI tab is not stacked at 700px, so its stacked layout went unchecked.');
+    if (measured.hidden > 0) {
+      fail(`the stacked UI tab hides ${String(measured.hidden)}px of the selected component, with room to show it.`);
+    }
+    if (Math.abs(measured.gap - 16) > LAYOUT_TOLERANCE_PX) fail(`the stacked UI tab leaves ${String(measured.gap)}px under the details, not 16px.`);
+    await page.screenshot({ path: join(outDir, 'narrow-ui.png') });
+    if (session.errors.length > 0) fail(`the stacked UI tab logged errors: ${session.errors.join(' | ')}`);
+  } finally {
+    await session.close();
+  }
+}
+
+/** Layout positions are fractions of a pixel, so equal lengths can differ in the last digits. */
+const LAYOUT_TOLERANCE_PX = 0.5;
+
+/** Every match is laid out between the viewport's left and right edges, and there are `count` of them. */
+async function expectInside(page: Page, selector: string, count: number, what: string): Promise<void> {
+  const boxes = await page.$$eval(selector, (els) =>
+    els.map((el) => {
+      const { left, right } = el.getBoundingClientRect();
+      return { left, right, viewport: document.documentElement.clientWidth };
+    }),
+  );
+  if (boxes.length !== count) {
+    fail(`${what}: found ${String(boxes.length)} of ${selector}, expected ${String(count)}.`);
+  }
+  const outside = boxes.find(({ left, right, viewport }) => left < 0 || right > viewport);
+  if (outside !== undefined) {
+    fail(
+      `${what} spans x=${String(Math.round(outside.left))} to ${String(Math.round(outside.right))} in a ` +
+        `${String(outside.viewport)}px panel, so part of it is out of sight.`,
+    );
   }
 }
 
@@ -2352,6 +2806,8 @@ async function checkExportInExtension(): Promise<void> {
 
     await page.goto(`chrome-extension://${extensionId}/src/panel/panel.html`);
     await page.waitForSelector('.agui-app');
+    await loadPanelFonts(page);
+    await checkFontsRender(page, 'the extension origin');
     await importFixture(page, join(fixtureDir, 'happy-run.agui.jsonl'));
 
     await checkExportSurfaces(page, 'the extension origin', 'extension');
@@ -2598,6 +3054,7 @@ async function main(): Promise<void> {
     painted = await checkPaint(browser, server.origin, htmlMentionsCss);
     // Asserting on rows in a panel that is not painting tells you nothing the paint phase has
     // not already said, and buries the diagnosis under consequential failures.
+    if (failures.length === 0) await checkTabs(browser, server.origin);
     if (failures.length === 0) await checkUnreachableControls(browser, server.origin);
     if (failures.length === 0) await checkNotRegisteredBanner(browser, server.origin);
     if (failures.length === 0) await checkFixtures(browser, server.origin);
@@ -2605,6 +3062,9 @@ async function main(): Promise<void> {
     if (failures.length === 0) await checkMessages(browser, server.origin);
     if (failures.length === 0) await checkState(browser, server.origin);
     if (failures.length === 0) await checkRuns(browser, server.origin);
+    if (failures.length === 0) await checkNarrow(browser, server.origin);
+    if (failures.length === 0) await checkRunPicker(browser, server.origin);
+    if (failures.length === 0) await checkUiLayout(browser, server.origin);
     if (failures.length === 0) await checkLangGraph(browser, server.origin);
     if (failures.length === 0) await checkSignals(browser, server.origin);
     if (failures.length === 0) await checkUi(browser, server.origin);
@@ -2625,6 +3085,10 @@ async function main(): Promise<void> {
   for (const [scheme, colours] of Object.entries(painted)) {
     console.log(`  ${scheme}: body ${colours} — ${join(outDir, `panel-${scheme}.png`)}`);
   }
+  console.log(
+    `every tab draws real content in both schemes, with every focus ring whole — ` +
+      `${outDir}/tab-{${TABS.map(({ id }) => id).join(',')}}-{light,dark}.png`,
+  );
   console.log('panel renders real captures:');
   console.log(
     `  happy-run: 15 rows, 0 annotated, badge "0 issues" — ${outDir}/timeline-happy.png`,
@@ -2693,6 +3157,14 @@ async function main(): Promise<void> {
   console.log(
     `  redacted: every row marked, no run gains an issue, every measurement survives — ` +
       `${outDir}/runs-redacted.png`,
+  );
+  console.log(
+    `at ${String(NARROW_WIDTH)}px the run picker and the Issues column stay in view, and no tab changes width — ` +
+      `${outDir}/narrow-run-picker.png, ${outDir}/narrow-runs.png, ${outDir}/narrow-ui.png`,
+  );
+  console.log(
+    `with ${String(MANY_RUNS)} runs the arrow keys keep the run picker’s active option in view, down and up — ` +
+      `${outDir}/run-picker-end.png`,
   );
   console.log('a LangGraph Platform capture reads as one (L11, L14, L15):');
   console.log(

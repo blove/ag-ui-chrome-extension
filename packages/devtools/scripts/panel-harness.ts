@@ -25,6 +25,7 @@ const MIME: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
 };
 
 /**
@@ -596,6 +597,21 @@ export interface OpenPanelOptions {
 }
 
 /**
+ * Load every bundled font face, in every frame.
+ *
+ * A browser fetches a face when text first asks for it, and draws that text in the fallback font until
+ * the file arrives. Playwright's own wait covers a screenshot, but not a width measured on a tab that
+ * was opened a moment ago. A face that cannot be loaded rejects, so a broken font stops the script.
+ */
+export async function loadPanelFonts(page: Page): Promise<void> {
+  for (const frame of page.frames()) {
+    await frame.evaluate(async () => {
+      await Promise.all([...document.fonts].map((face) => face.load()));
+    });
+  }
+}
+
+/**
  * Defaults are the gate's historical values. Changing them changes what the gate photographs, so
  * they are stated here once rather than duplicated at each call site.
  */
@@ -625,6 +641,7 @@ export async function openPanel(
   page.on('request', (request) => requests.push(request.url()));
 
   await page.goto(url, { waitUntil: 'networkidle' });
+  await loadPanelFonts(page);
   return { page, errors, requests, close: () => context.close() };
 }
 

@@ -2,7 +2,7 @@ import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
 import type { AguiEvent, CaptureRecord, Issue, PatchFailure } from '../../../core/model/types';
 import { formatDuration, truncate } from '../../common/format';
-import { connectionDialects, issuesBySeq, selectedRecord } from '../../model/selectors';
+import { connectionDialects, derivedEvents, issuesBySeq, selectedRecord } from '../../model/selectors';
 import type { PanelState } from '../../model/panel-types';
 import type { PanelStore } from '../../model/store';
 import { usePanelState } from '../../model/use-panel-state';
@@ -152,12 +152,11 @@ function derivedTarget(event: AguiEvent): string | undefined {
 }
 
 /**
- * What a LangGraph frame was read as (L14): the synthetic AG-UI events it folded into, gathered
- * across every run — a frame can cause events on a run it does not belong to (S3) — in run order.
- * The panel made these, so the lead-in says so: nothing here was on the wire.
+ * What a LangGraph frame was read as (L14): the synthetic AG-UI events it folded into. The panel
+ * made these, so the lead-in says so: nothing here was on the wire.
  */
 function Derived({ record, state }: { record: CaptureRecord; state: PanelState }): JSX.Element {
-  const events = state.runs.flatMap((run) => run.derived?.get(record.seq) ?? []);
+  const events = derivedEvents(state, record.seq);
   return (
     <section class="agui-detail__derived" aria-label="Derived">
       {events.length === 0 ? (

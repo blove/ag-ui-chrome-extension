@@ -311,7 +311,9 @@ function RunConversation({
     <section class="agui-messages__run" aria-label={`Run ${run.runId}`}>
       <h2 class="agui-messages__run-head">
         <span class="agui-messages__run-id">{run.runId}</span>
-        <span class="agui-messages__run-thread">thread {run.threadId}</span>
+        <span class="agui-messages__run-thread">
+          thread <span class="agui-messages__thread-id">{run.threadId}</span>
+        </span>
         <span
           class="agui-messages__run-outcome"
           data-outcome={run.outcome}

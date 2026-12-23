@@ -300,6 +300,14 @@ describe('Messages — a live capture and a run carrying issues', () => {
     expect(screen.getByTestId('run-issues-r_edge').textContent).toBe('3 issues');
   });
 
+  it('names the thread in the run heading, with the id apart from its label', () => {
+    renderTab(imported('edge'));
+
+    const id = screen.getByText('t_edge');
+    expect(id.className).toBe('agui-messages__thread-id');
+    expect(id.parentElement?.textContent).toBe('thread t_edge');
+  });
+
   it('reports the run outcome, so a run that never terminated is not read as finished', () => {
     renderTab(imported('malformed'));
 

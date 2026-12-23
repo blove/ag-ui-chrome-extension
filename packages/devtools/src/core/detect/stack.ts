@@ -168,8 +168,9 @@ export function detectStack(input: StackInput): StackSummary {
 export const BADGE_DEFAULT_TITLE = 'AG-UI DevTools';
 
 /**
- * The panel's own accent (`listing/icon.svg`'s tile). A saturated mid-blue with white text reads
- * on both the light and the dark toolbar, which a pale or a near-black badge would not.
+ * The blue of the extension's icon (`listing/icon.svg`'s tile), which the badge sits on. The panel has
+ * no such blue. Saturated and mid-toned with white text, it reads on both the light and the dark
+ * toolbar, which a pale or a near-black badge would not.
  */
 export const BADGE_COLOR = '#1a73e8';
 

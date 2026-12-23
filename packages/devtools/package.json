@@ -1,7 +1,7 @@
 {
   "name": "ag-ui-devtools",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "Chrome DevTools panel for inspecting AG-UI protocol streams",
   "license": "MIT",
@@ -29,6 +29,8 @@
     "@ag-ui/core": "0.0.57",
     "@crxjs/vite-plugin": "^2.7.1",
     "@eslint/js": "^9.39.5",
+    "@fontsource/archivo": "5.3.1",
+    "@fontsource/jetbrains-mono": "5.3.1",
     "@preact/preset-vite": "^2.10.6",
     "@testing-library/preact": "^3.2.4",
     "@types/chrome": "^0.2.6",

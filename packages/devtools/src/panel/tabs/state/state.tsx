@@ -321,7 +321,9 @@ function RunState({
     <section class="agui-state__run" aria-label={`Run ${run.runId}`}>
       <h2 class="agui-state__run-head">
         <span class="agui-state__run-id">{run.runId}</span>
-        <span class="agui-state__run-thread">thread {run.threadId}</span>
+        <span class="agui-state__run-thread">
+          thread <span class="agui-state__thread-id">{run.threadId}</span>
+        </span>
         <span
           class="agui-state__run-outcome"
           data-outcome={run.outcome}

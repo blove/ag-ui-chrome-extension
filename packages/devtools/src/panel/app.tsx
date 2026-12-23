@@ -197,8 +197,6 @@ export function App({ store }: { store: PanelStore }): JSX.Element {
 
   return (
     <div class="agui-app">
-      {/* One `.agui-shell` around all three bands: the shared focus ring is written as
-          `.agui-shell button:focus-visible`, so a band outside it has no visible focus at all. */}
       <div class="agui-shell">
         <div class="agui-shell__band">
           <ScopeBar store={store} />

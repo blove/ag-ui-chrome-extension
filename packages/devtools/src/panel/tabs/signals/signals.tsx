@@ -53,11 +53,13 @@ function Block({
   selectedKey: string | null;
   onOpen: (report: ThreadplaneDevtoolsReport) => void;
 }): JSX.Element {
-  const heading = `${block.adapterLabel} · agent ${block.shortAgent} · ${plural(block.total, 'event', 'events')}`;
+  const events = plural(block.total, 'event', 'events');
+  const heading = `${block.adapterLabel} · agent ${block.shortAgent} · ${events}`;
   return (
     <section class="agui-signals__block" data-agent={block.agent} aria-label={heading}>
       <h3 class="agui-signals__heading" title={`Agent instance ${block.agent}`}>
-        {heading}
+        {block.adapterLabel} · agent <span class="agui-signals__agent-id">{block.shortAgent}</span> ·{' '}
+        {events}
       </h3>
       {block.capped ? (
         <p class="agui-signals__note">

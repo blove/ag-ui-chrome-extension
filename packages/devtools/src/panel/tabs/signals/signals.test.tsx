@@ -61,6 +61,10 @@ describe('Signals tab', () => {
     expect(blocks).toHaveLength(2);
     expect(screen.getByRole('heading', { name: 'AG-UI · agent a1b2c3d4 · 2 events' })).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'LangGraph · agent ffffeeee · 1 event' })).toBeTruthy();
+    // The section's name is a string of its own, so it can drift from the heading a reader sees.
+    for (const name of ['AG-UI · agent a1b2c3d4 · 2 events', 'LangGraph · agent ffffeeee · 1 event']) {
+      expect(screen.getByRole('region', { name }).querySelector('h3')?.textContent).toBe(name);
+    }
   });
 
   it('rows in vocabulary order, eventType column headers with a title, lit cells where written', () => {

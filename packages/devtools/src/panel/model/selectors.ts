@@ -1,4 +1,5 @@
-import type { CaptureRecord, Issue, Run } from '../../core/model/types';
+import { eventKindOf, type EventKind } from '../../core/events/table';
+import type { AguiEvent, CaptureRecord, Issue, Run } from '../../core/model/types';
 import { dialectOf, type Dialect } from '../../core/normalizer/dialect';
 import type { PanelState } from './panel-types';
 
@@ -133,4 +134,28 @@ export function connectionDialects(s: PanelState): Map<string, Dialect> {
     if (run.dialect === 'langgraph') dialects.set(run.connId, 'langgraph');
   }
   return dialects;
+}
+
+/**
+ * The AG-UI events a LangGraph frame was read as (L14), gathered across every run — a frame can cause
+ * events on a run it does not belong to (S3) — in run order. Empty for an AG-UI record.
+ */
+export function derivedEvents(s: PanelState, seq: number): AguiEvent[] {
+  return s.runs.flatMap((run) => run.derived?.get(seq) ?? []);
+}
+
+/**
+ * What a record is about, or undefined when it belongs to no kind.
+ *
+ * A LangGraph frame has no AG-UI type, so it takes the kind of what it was read as. The last of those
+ * events decides, because the earlier ones close whatever was open before the frame arrived. An error
+ * wins wherever it is: it also closes the subgraphs it cut off, and their runs can come after its own.
+ */
+export function recordKind(s: PanelState, record: CaptureRecord, dialect: Dialect): EventKind | undefined {
+  if (record.kind === 'keepalive') return undefined;
+  if (dialect !== 'langgraph') {
+    return typeof record.event?.type === 'string' ? eventKindOf(record.event.type) : undefined;
+  }
+  const kinds = derivedEvents(s, record.seq).map((event) => eventKindOf(event.type));
+  return kinds.includes('error') ? 'error' : kinds.at(-1);
 }

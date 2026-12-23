@@ -54,7 +54,16 @@ describe('RunSelector', () => {
     const store = createPanelStore({ ...initialPanelState(), runs: RUNS, scope: 'r_2' });
     render(<RunSelector store={store} />);
 
-    expect(screen.getByRole('button', { name: 'Run: r_2' })).toBeTruthy();
+    const trigger = screen.getByRole('button', { name: 'Run: r_2' });
+    expect(trigger.textContent).toBe('Run: r_2▾');
+    expect(trigger.querySelector('.agui-run-selector__run-id')?.textContent).toBe('r_2');
+  });
+
+  it('names a scope the capture does not hold', () => {
+    const store = createPanelStore({ ...initialPanelState(), runs: RUNS, scope: 'r_9' });
+    render(<RunSelector store={store} />);
+
+    expect(screen.getByRole('button', { name: 'Run: r_9 (unknown)' })).toBeTruthy();
   });
 
   it('offers an all-runs entry alongside the runs', () => {
