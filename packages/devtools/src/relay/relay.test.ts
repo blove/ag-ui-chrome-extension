@@ -864,6 +864,13 @@ describe('relay — the signals arm', () => {
     expectSilent();
   });
 
+  it('forwards a v2 report unchanged, under the same message version', () => {
+    const report = { ...REPORT, v: 2, eventType: 'RUN_FINISHED', wrote: ['interrupts', 'decision', 'inputBlocked'] };
+    post(validSignals({ report: { ...report, wrote: [...report.wrote] } }));
+    expect(forwarded(chromeHarness)).toEqual([{ v: PROTOCOL_VERSION, kind: 'signals', report }]);
+    expectSilent();
+  });
+
   it('forwards reports in the order the page posted them', () => {
     for (const seq of [1, 2, 3]) post(validSignals({ report: { ...REPORT, seq } }));
     expect(
@@ -889,6 +896,8 @@ describe('relay — the signals arm', () => {
   const hostile: Array<[string, () => void]> = [
     ['an extra key in the report', () => post(validSignals({ report: { ...REPORT, value: 'secret' } }))],
     ['a name outside the adapter’s vocabulary', () => post(validSignals({ report: { ...REPORT, wrote: ['values'] } }))],
+    ['a v2 report naming a v1-only signal', () => post(validSignals({ report: { ...REPORT, v: 2, wrote: ['isLoading'] } }))],
+    ['a v3 report', () => post(validSignals({ report: { ...REPORT, v: 3 } }))],
     ['a duplicate name', () => post(validSignals({ report: { ...REPORT, wrote: ['state', 'state'] } }))],
     ['no names at all', () => post(validSignals({ report: { ...REPORT, wrote: [] } }))],
     ['a 129-char event type', () => post(validSignals({ report: { ...REPORT, eventType: 'x'.repeat(129) } }))],

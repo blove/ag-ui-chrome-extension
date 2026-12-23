@@ -11,8 +11,11 @@
  *    event name (`messages` for the `messages-tuple` stream mode, `mode|ns` inside a subgraph),
  *    `data` the parsed payload. They are the same frames this extension captures, so each template
  *    is checked by running it through the extension's own LangGraph expander
- *    (`templates.test.ts`): the interrupt template's first run must read `interrupted`, its second
- *    `finished`.
+ *    (`src/test/simulate-templates.test.ts`): the interrupt template's first run must read
+ *    `interrupted`, its second `finished`.
+ *    One thing a real server sends is left out: the user's own message in `values`. The library
+ *    keeps that message under an id of its own, which a script cannot know, and shows a second one
+ *    for any other id. Every version with the hook (0.3.4 on) keeps its copy when `values` has none.
  *  - AG-UI events are `@ag-ui/core` events. The interrupt is AG-UI's standard one —
  *    `RUN_FINISHED` with `outcome: { type: 'interrupt', interrupts: [...] }` — which Threadplane's
  *    AG-UI reducer (`libs/ag-ui/src/lib/reducer.ts`) turns into its `interrupt` signal and a
@@ -64,7 +67,6 @@ function aiChunk(id: string, text: string, last = false): { event: string; data:
 }
 
 function langGraphInterrupt(): LangGraphRunScript[] {
-  const human = { type: 'human', id: 'sim-h1', content: 'Refund order 1234.' };
   const asking = { type: 'ai', id: 'sim-a1', content: 'I need your approval first.' };
   const interrupt = [{ value: { question: QUESTION, action: 'refund', amount: 42 }, id: 'sim-interrupt-1' }];
   const done = { type: 'ai', id: 'sim-a2', content: 'Approved — the refund has been sent.' };
@@ -72,20 +74,20 @@ function langGraphInterrupt(): LangGraphRunScript[] {
     {
       frames: [
         { event: 'metadata', data: { run_id: 'sim-run-1', attempt: 1 } },
-        { event: 'values', data: { messages: [human] } },
+        { event: 'values', data: { messages: [] } },
         aiChunk('sim-a1', 'I need your approval first.', true),
         { event: 'updates', data: { agent: { messages: [asking] } } },
         { event: 'updates', data: { __interrupt__: interrupt } },
-        { event: 'values', data: { messages: [human, asking], __interrupt__: interrupt } },
+        { event: 'values', data: { messages: [asking], __interrupt__: interrupt } },
       ],
     },
     {
       frames: [
         { event: 'metadata', data: { run_id: 'sim-run-2', attempt: 1 } },
-        { event: 'values', data: { messages: [human, asking] } },
+        { event: 'values', data: { messages: [asking] } },
         aiChunk('sim-a2', 'Approved — the refund has been sent.', true),
         { event: 'updates', data: { agent: { messages: [done] } } },
-        { event: 'values', data: { messages: [human, asking, done] } },
+        { event: 'values', data: { messages: [asking, done] } },
       ],
     },
   ];
@@ -93,7 +95,6 @@ function langGraphInterrupt(): LangGraphRunScript[] {
 
 function langGraphHandoff(): LangGraphRunScript[] {
   const ns = 'tools:sim-child-1';
-  const human = { type: 'human', id: 'sim-h1', content: 'Research the refund policy.' };
   const call = {
     type: 'ai',
     id: 'sim-a1',
@@ -106,9 +107,9 @@ function langGraphHandoff(): LangGraphRunScript[] {
     {
       frames: [
         { event: 'metadata', data: { run_id: 'sim-run-1', attempt: 1 } },
-        { event: 'values', data: { messages: [human] } },
+        { event: 'values', data: { messages: [] } },
         { event: 'updates', data: { agent: { messages: [call] } } },
-        { event: 'values', data: { messages: [human, call] } },
+        { event: 'values', data: { messages: [call] } },
         { event: 'custom', data: { type: 'threadplane.subagent_binding', namespace: ns, tool_call_id: 'sim-call-1' } },
         {
           event: `messages|${ns}`,
@@ -120,7 +121,7 @@ function langGraphHandoff(): LangGraphRunScript[] {
         { event: `updates|${ns}`, data: { researcher: { messages: [{ type: 'ai', id: 'sim-child-m1', content: 'Refunds within 30 days.' }] } } },
         { event: 'updates', data: { tools: { messages: [result] } } },
         aiChunk('sim-a2', 'Refunds are accepted within 30 days.', true),
-        { event: 'values', data: { messages: [human, call, result, answer] } },
+        { event: 'values', data: { messages: [call, result, answer] } },
       ],
     },
   ];
@@ -131,7 +132,7 @@ function langGraphMalformed(): LangGraphRunScript[] {
     {
       frames: [
         { event: 'metadata', data: { run_id: 'sim-run-1', attempt: 1 } },
-        { event: 'values', data: { messages: [{ type: 'human', id: 'sim-h1', content: 'hi' }] } },
+        { event: 'values', data: { messages: [] } },
         // `messages` is a [chunk, metadata] tuple. This is neither.
         { event: 'messages', data: { not: 'a message tuple' } },
         // `values` is the graph's state object. This is a string.

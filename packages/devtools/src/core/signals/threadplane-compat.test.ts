@@ -1,7 +1,12 @@
 import { EventType } from '@ag-ui/core';
 import { describe, expect, it } from 'vitest';
 
-import { isThreadplaneReport, MAX_EVENT_TYPE_LENGTH, type ThreadplaneDevtoolsReport } from './report';
+import {
+  AG_UI_SIGNALS_V2,
+  isThreadplaneReport,
+  MAX_EVENT_TYPE_LENGTH,
+  type ThreadplaneDevtoolsReport,
+} from './report';
 
 /**
  * Every report shape Threadplane's devtools hook is known to emit must validate here.
@@ -78,10 +83,65 @@ const AG_UI: readonly Shape[] = [
   ['STATE_DELTA', ['state']],
 ];
 
-function reportsOf(adapter: ThreadplaneDevtoolsReport['adapter'], agent: string, shapes: readonly Shape[]) {
+/**
+ * What an AG-UI session reports, as `v: 2`. The 0.3 store above is gone: a session names the
+ * snapshot fields that changed, in the fixed order of `REPORTED`, not in write order.
+ *
+ * Copied from the reports real sessions dispatched on `window`, with the factory
+ * `ɵcreateDevelopmentTools` (`libs/angular/src/devtools/development-tools.ts`) passed to
+ * `createSession` (`libs/ag-ui/src/runtime/create-session.ts`) and each run's events served by a
+ * fake `fetch`; threadplane commit 4690ae613. The names and their order are `REPORTED` in
+ * `libs/ag-ui/src/runtime/session-instruments.ts` and `AG_UI_DEVTOOLS_SIGNALS` in
+ * `libs/angular/src/devtools/devtools-emitter.ts`. An event that changed no field has no report,
+ * so most runs show no RUN_STARTED, TEXT_MESSAGE_START or CUSTOM.
+ */
+const AG_UI_V2: readonly Shape[] = [
+  // A text answer with a tool call the server ran.
+  ['run:start', ['messages', 'status']],
+  ['TEXT_MESSAGE_CONTENT', ['messages']],
+  ['TOOL_CALL_ARGS', ['messages', 'toolCalls']],
+  ['TOOL_CALL_RESULT', ['messages', 'toolCalls']],
+  ['run:end', ['status']],
+  // State, the plan and the decisions read from it, and a run that reported its usage.
+  ['run:start', ['messages', 'status', 'state']],
+  ['STATE_SNAPSHOT', ['state']],
+  ['STATE_DELTA', ['state', 'plan']],
+  ['STATE_DELTA', ['state', 'decisions']],
+  ['MESSAGES_SNAPSHOT', ['messages']],
+  ['run:end', ['messages', 'status', 'usage']],
+  // A run that paused, and the run that answered it.
+  ['RUN_FINISHED', ['interrupts', 'decision', 'inputBlocked']],
+  ['run:end', ['status']],
+  ['run:start', ['status', 'interrupts', 'decision']],
+  ['run:end', ['messages', 'status', 'decision', 'inputBlocked']],
+  // Subagents, reasoning, and a failed run.
+  ['SUBAGENT_STARTED', ['subagents']],
+  ['TEXT_MESSAGE_CONTENT', ['subagents']],
+  ['SUBAGENT_FINISHED', ['subagents']],
+  ['REASONING_MESSAGE_CONTENT', ['messages']],
+  ['REASONING_MESSAGE_END', ['messages']],
+  ['run:end', ['status', 'error']],
+  // Client tools: a session that runs them itself, then one whose application settles the call.
+  ['run:start', ['messages', 'status', 'clientTools']],
+  ['RUN_STARTED', ['clientTools']],
+  ['TOOL_CALL_ARGS', ['messages', 'toolCalls', 'clientTools']],
+  ['RUN_FINISHED', ['messages', 'toolCalls', 'clientTools']],
+  ['run:end', ['messages', 'status', 'toolCalls', 'clientTools']],
+  ['client-tool:result', ['messages', 'toolCalls']],
+  // Restoring a saved thread, with and without anything saved.
+  ['history', ['messages', 'state', 'plan', 'inputBlocked']],
+  ['reset', ['inputBlocked']],
+];
+
+function reportsOf(
+  adapter: ThreadplaneDevtoolsReport['adapter'],
+  agent: string,
+  shapes: readonly Shape[],
+  v: ThreadplaneDevtoolsReport['v'] = 1,
+) {
   return shapes.map(
     ([eventType, wrote], index): ThreadplaneDevtoolsReport => ({
-      v: 1,
+      v,
       agent,
       adapter,
       seq: index + 1,
@@ -104,6 +164,14 @@ describe('Threadplane-shaped reports (cacheplane/threadplane#1203)', () => {
     for (const report of reportsOf('ag-ui', '3b241101-e2bb-4255-8caf-4136c566a962', AG_UI)) {
       expect(isThreadplaneReport(report), JSON.stringify(report)).toBe(true);
     }
+  });
+
+  it('validates every v2 AG-UI report a Threadplane session was seen dispatching', () => {
+    for (const report of reportsOf('ag-ui', '3b241101-e2bb-4255-8caf-4136c566a962', AG_UI_V2, 2)) {
+      expect(isThreadplaneReport(report), JSON.stringify(report)).toBe(true);
+    }
+    // Between them they name the whole list, so a name dropped from it cannot pass unnoticed.
+    expect(new Set(AG_UI_V2.flatMap(([, wrote]) => wrote))).toEqual(new Set(AG_UI_SIGNALS_V2));
   });
 
   it('validates every AG-UI protocol event type as an eventType', () => {

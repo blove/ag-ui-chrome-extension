@@ -16,6 +16,7 @@ import {
   COPILOTKIT_BASIC_CATALOG_ID,
   THREADPLANE_BASIC_CATALOG_ID,
   catalogForSurface,
+  judges,
   type CatalogContext,
   type GenuiCatalog,
 } from './catalog';
@@ -46,7 +47,9 @@ export function checkSurface(surface: GenuiSurface, catalog: GenuiCatalog | unde
   const { components } = surface;
 
   for (const id of surface.duplicateIds) {
-    add('duplicate_id', 'exact', `Component id "${id}" is sent twice in one update; the last one wins`, id);
+    // Only up to v0.9 is it known what a renderer makes of it.
+    const outcome = surface.a2uiVersion === 'v0.8' || surface.a2uiVersion === 'v0.9' ? '; the last one wins' : '';
+    add('duplicate_id', 'exact', `Component id "${id}" is sent twice in one update${outcome}`, id);
   }
 
   if (surface.root === undefined) {
@@ -72,7 +75,7 @@ export function checkSurface(surface: GenuiSurface, catalog: GenuiCatalog | unde
   }
 
   if (catalog !== undefined) {
-    const unknown = [...components.values()].filter((component) => !catalog.components.has(component.type));
+    const unknown = [...components.values()].filter((component) => !catalog.components.has(component.type) && judges(catalog, surface, component));
     for (const component of unknown) {
       add(
         'unknown_component',

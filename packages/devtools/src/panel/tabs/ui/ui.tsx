@@ -38,6 +38,7 @@ export const FINDING_LABEL: Readonly<Record<GenuiFindingCode, string>> = {
   catalog_mismatch: 'Catalog mismatch',
   unparsed_envelope: 'Unparsed envelope',
   unterminated_envelope: 'Unterminated envelope',
+  rejected_envelope: 'Rejected envelope',
   unparsed_payload: 'Unparsed payload',
   truncated_payload: 'Truncated payload',
   partial_args_invalid: 'Partial args invalid',

@@ -102,6 +102,33 @@ describe('matchReport', () => {
     expect(matchReport(reports[1]!, reports, two)).toEqual({ kind: 'time', seq: 2, deltaMs: 1 });
   });
 
+  it('matches an AG-UI session’s v2 reports by protocol event type, as v1 ones', () => {
+    // One paused run as Threadplane's session reports it (see threadplane-compat.test.ts): the
+    // event types are still the protocol's, but the session reports only events that changed a
+    // field, and puts the run's settling in a `run:end` of its own.
+    const v2 = (seq: number, eventType: string, wrote: string[], tMs: number): ThreadplaneDevtoolsReport => ({
+      ...report(seq, eventType, tMs),
+      v: 2,
+      wrote,
+    });
+    const reports = [
+      v2(1, 'run:start', ['messages', 'status'], 5),
+      v2(2, 'TEXT_MESSAGE_CONTENT', ['messages'], 21),
+      v2(3, 'TEXT_MESSAGE_CONTENT', ['messages'], 31),
+      v2(4, 'TEXT_MESSAGE_CONTENT', ['messages'], 41),
+      v2(5, 'RUN_FINISHED', ['interrupts', 'decision', 'inputBlocked'], 51),
+      v2(6, 'run:end', ['status'], 52),
+    ];
+    expect(reports.map((each) => matchReport(each, reports, records))).toEqual([
+      { kind: 'none' },
+      { kind: 'order', seq: 2 },
+      { kind: 'order', seq: 3 },
+      { kind: 'order', seq: 4 },
+      { kind: 'order', seq: 5 },
+      { kind: 'none' },
+    ]);
+  });
+
   it('matches a namespaced LangGraph event by its full name, as Threadplane reports it', () => {
     // Threadplane's bridge reports `StreamEvent.type` verbatim: the subgraph's `messages|…` frames
     // and the parent's `messages` frames are different names, counted apart.

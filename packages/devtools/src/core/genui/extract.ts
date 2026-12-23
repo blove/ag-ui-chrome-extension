@@ -8,16 +8,19 @@
  * WHERE A SURFACE COMES FROM
  *
  *   Threadplane (`@threadplane/chat`), over AG-UI or LangGraph:
- *   - assistant text that starts with `---a2ui_JSON---`, then A2UI v0.9 JSONL envelopes. Threadplane's
- *     parser applies a line only once its newline arrives (`createA2uiMessageParser`), so a final
- *     unterminated line is reported, not applied;
+ *   - assistant text that starts with `---a2ui_JSON---`, then A2UI JSONL envelopes. Threadplane
+ *     reads v0.9 up to 0.4 (0.4.0 has 1.0 too, as an opt-in import) and 1.0 from 0.5.0-rc.0, and
+ *     the two read a message differently. v0.9's parser applies a line only once its newline arrives
+ *     (`createA2uiMessageParser`), so a final unterminated line is reported, not applied, and skips
+ *     a line it cannot parse. 1.0's reader takes the last line of a finished message as it is, and
+ *     refuses the whole message for one bad envelope (`./a2ui-v1`);
  *   - assistant text whose first character is `{`: a json-render spec `{root, elements}`
  *     (`content-classifier.ts`);
  *   - `a2ui-partial` custom events `{tool_call_id, args_so_far}` — AG-UI `CUSTOM.value`, LangGraph
  *     `custom` frames `{name, data}` — parsed as Threadplane's `partial-args-bridge.ts` does: an
  *     args prefix that is no JSON prefix poisons the call; otherwise the LAST valid parse wins and
  *     its closed envelopes apply, an `updateComponents` before any `createSurface` synthesising
- *     one on the basic catalog;
+ *     one on the basic catalog (v0.9), or ending the call (1.0);
  *   - GenUI tool calls' arguments: A2UI envelope args in the four shapes `envelope-normalizer.ts`
  *     accepts, or a json-render spec.
  *   CopilotKit (`@ag-ui/a2ui-middleware`), over AG-UI:
@@ -28,16 +31,18 @@
  *     activity's surfaces, or stand in for a surface that never painted.
  *
  * HOW ENVELOPES APPLY. In capture order. `createSurface`/`beginRendering` creates (a deleted surface
- * starts over), `updateComponents`/`surfaceUpdate` merges by component id, `deleteSurface` marks the
- * surface deleted. The same surface reached by several sources in one run — Threadplane's partials,
- * then its tool args, then its final message — is one surface; applying an envelope twice is
- * idempotent. Surfaces are per run: the same surface id in two runs is two surfaces.
+ * starts over), with the components a 1.0 `createSurface` may hold; `updateComponents`/`surfaceUpdate`
+ * merges by component id, `deleteSurface` marks the surface deleted. The same surface reached by
+ * several sources in one run — Threadplane's partials, then its tool args, then its final message —
+ * is one surface; applying an envelope twice is idempotent. Surfaces are per run: the same surface id
+ * in two runs is two surfaces.
  */
 import type { AguiEvent, CaptureRecord, Run } from '../model/types';
 import { dialectOf, type Dialect } from '../normalizer/dialect';
 import { contentParts, isObject, roleOf } from '../normalizer/langgraph/messages';
 import { parseEventName } from '../normalizer/langgraph/names';
 import { applyPatch } from '../state/json-patch';
+import { isFunctionEnvelope, isV1Envelope, refuseV1, type LiveSurfaces } from './a2ui-v1';
 import { THREADPLANE_BASIC_CATALOG_ID, type CatalogBasis } from './catalog';
 import { parsePartialJson, type PartialJson } from './partial-json';
 
@@ -65,11 +70,12 @@ export interface GenuiSurface {
   id: string;
   framework: GenuiFramework;
   format: GenuiFormat;
-  a2uiVersion?: 'v0.8' | 'v0.9';
+  /** Absent when the wire names a version this tab does not know, or none was seen. */
+  a2uiVersion?: 'v0.8' | 'v0.9' | 'v1.0';
   catalogId?: string;
   runId?: string;
   components: Map<string, GenuiComponent>;
-  /** v0.9: `root` when a component has that id; v0.8: `beginRendering.root`; json-render: `spec.root`. */
+  /** v0.9 and 1.0: `root` when a component has that id; v0.8: `beginRendering.root`; json-render: `spec.root`. */
   root?: string;
   /** Every frame that contributed, ascending. */
   sourceSeqs: number[];
@@ -90,6 +96,7 @@ export type GenuiFindingCode =
   // Extraction — what the wire carried that could not be applied.
   | 'unparsed_envelope'
   | 'unterminated_envelope'
+  | 'rejected_envelope'
   | 'unparsed_payload'
   | 'truncated_payload'
   | 'partial_args_invalid'
@@ -153,6 +160,20 @@ interface SurfaceState {
   surface: GenuiSurface;
   /** v0.8's `beginRendering.root`. */
   declaredRoot?: string;
+  /** An envelope has settled `a2uiVersion`, even to unknown. */
+  versioned?: true;
+}
+
+/**
+ * The version of an envelope that uses v0.9's operation names, which 1.0 kept: only its own
+ * `version` tells them apart. None at all means v0.9, as its parser had it; anything else is a
+ * version whose rules are not known here.
+ */
+function flatVersion(envelope: Record<string, unknown>): 'v0.9' | 'v1.0' | undefined {
+  const { version } = envelope;
+  if (version === undefined) return 'v0.9';
+  if (version === '1.0') return 'v1.0';
+  return typeof version === 'string' && /^v0\.9(?:\.\d+)?$/.test(version) ? 'v0.9' : undefined;
 }
 
 interface Step {
@@ -240,6 +261,8 @@ function closedEnvelopes(parsed: Extract<PartialJson, { ok: true }>): unknown[] 
   if (normalised === null) return [];
   const { list, depth } = normalised;
   const lastClosed = parsed.complete || parsed.cutDepth <= depth;
+  // A 1.0 bridge commits every closed envelope, and stops at one it refuses: `refuseV1` says why.
+  if (list.some(isV1Envelope)) return lastClosed ? list : list.slice(0, -1);
   const out: unknown[] = [];
   for (let i = 0; i < list.length; i += 1) {
     if (i === list.length - 1 && !lastClosed) break;
@@ -350,7 +373,49 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
     delete state.declaredRoot;
   };
 
-  /** Apply one A2UI operation (v0.9 or v0.8). Returns the surface it touched. */
+  const applyComponents = (state: SurfaceState, key: string, components: unknown, origin: Origin): void => {
+    const where = { seq: origin.seq, ...(origin.runId !== undefined ? { runId: origin.runId } : {}) };
+    if (!Array.isArray(components)) {
+      finding('unparsed_envelope', `An A2UI ${key} whose components is not a list`, { ...where, surfaceKey: state.surface.key });
+      return;
+    }
+    const seen = new Set<string>();
+    // A Set beside the list: `includes` per duplicate was quadratic in a hostile update.
+    const duplicates = new Set(state.surface.duplicateIds);
+    components.forEach((item: unknown, index: number) => {
+      const id = isObject(item) ? item.id : undefined;
+      let type: string | undefined;
+      let props: Record<string, unknown> = {};
+      if (isObject(item) && typeof item.component === 'string') {
+        type = item.component;
+        props = { ...item };
+        delete props.id;
+        delete props.component;
+      } else if (isObject(item) && isObject(item.component)) {
+        const names = Object.keys(item.component);
+        const inner = names.length === 1 ? item.component[names[0] as string] : undefined;
+        if (names.length === 1 && isObject(inner)) {
+          type = names[0];
+          props = { ...inner };
+        }
+      }
+      if (typeof id !== 'string' || id === '' || type === undefined || type === '') {
+        finding('malformed_component', `Component ${String(index)} of an A2UI ${key} has no string id or component type`, {
+          ...where,
+          surfaceKey: state.surface.key,
+        });
+        return;
+      }
+      if (seen.has(id) && !duplicates.has(id)) {
+        duplicates.add(id);
+        state.surface.duplicateIds.push(id);
+      }
+      seen.add(id);
+      state.surface.components.set(id, { id, type, props, children: childRefs(type, props), seq: origin.seq });
+    });
+  };
+
+  /** Apply one A2UI operation (1.0, v0.9 or v0.8). Returns the surface it touched. */
   const applyA2ui = (raw: unknown, origin: Origin): SurfaceState | undefined => {
     const where = { seq: origin.seq, ...(origin.runId !== undefined ? { runId: origin.runId } : {}) };
     if (!isObject(raw)) {
@@ -359,6 +424,7 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
     }
     const key = OP_KEYS.find((k) => isObject(raw[k]));
     if (key === undefined) {
+      if (isV1Envelope(raw) && isFunctionEnvelope(raw)) return undefined;
       finding('unparsed_envelope', 'Not an A2UI envelope: no createSurface, updateComponents, updateDataModel or deleteSurface', where);
       return undefined;
     }
@@ -369,58 +435,28 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
       return undefined;
     }
     const existing = surfaces.get(surfaceKey(origin.runId, origin.framework, 'a2ui', surfaceId));
+    const version = V08_KEYS.some((k) => k === key) ? 'v0.8' : flatVersion(raw);
     switch (key) {
       case 'createSurface':
       case 'beginRendering': {
         const state = surfaceFor(origin, 'a2ui', surfaceId);
         restart(state);
-        state.surface.a2uiVersion = key === 'createSurface' ? 'v0.9' : 'v0.8';
+        state.surface.a2uiVersion = version;
+        state.versioned = true;
         if (typeof body.catalogId === 'string') state.surface.catalogId = body.catalogId;
         if (key === 'beginRendering' && typeof body.root === 'string') state.declaredRoot = body.root;
+        // v0.9 has no such field, and its readers ignore one.
+        if (key === 'createSurface' && version !== 'v0.9' && body.components !== undefined) {
+          applyComponents(state, key, body.components, origin);
+        }
         return state;
       }
       case 'updateComponents':
       case 'surfaceUpdate': {
         const state = surfaceFor(origin, 'a2ui', surfaceId);
-        state.surface.a2uiVersion ??= key === 'updateComponents' ? 'v0.9' : 'v0.8';
-        if (!Array.isArray(body.components)) {
-          finding('unparsed_envelope', `An A2UI ${key} whose components is not a list`, { ...where, surfaceKey: state.surface.key });
-          return state;
-        }
-        const seen = new Set<string>();
-        // A Set beside the list: `includes` per duplicate was quadratic in a hostile update.
-        const duplicates = new Set(state.surface.duplicateIds);
-        body.components.forEach((item: unknown, index: number) => {
-          const id = isObject(item) ? item.id : undefined;
-          let type: string | undefined;
-          let props: Record<string, unknown> = {};
-          if (isObject(item) && typeof item.component === 'string') {
-            type = item.component;
-            props = { ...item };
-            delete props.id;
-            delete props.component;
-          } else if (isObject(item) && isObject(item.component)) {
-            const names = Object.keys(item.component);
-            const inner = names.length === 1 ? item.component[names[0] as string] : undefined;
-            if (names.length === 1 && isObject(inner)) {
-              type = names[0];
-              props = { ...inner };
-            }
-          }
-          if (typeof id !== 'string' || id === '' || type === undefined || type === '') {
-            finding('malformed_component', `Component ${String(index)} of an A2UI ${key} has no string id or component type`, {
-              ...where,
-              surfaceKey: state.surface.key,
-            });
-            return;
-          }
-          if (seen.has(id) && !duplicates.has(id)) {
-            duplicates.add(id);
-            state.surface.duplicateIds.push(id);
-          }
-          seen.add(id);
-          state.surface.components.set(id, { id, type, props, children: childRefs(type, props), seq: origin.seq });
-        });
+        if (state.versioned === undefined) state.surface.a2uiVersion = version;
+        state.versioned = true;
+        applyComponents(state, key, body.components, origin);
         return state;
       }
       case 'deleteSurface': {
@@ -485,31 +521,53 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
     applySpec(spec, origin);
   };
 
+  /** One line after the sentinel: its JSON, or `ok: false`. */
+  const parseLine = (line: string): { ok: boolean; value?: unknown } => {
+    try {
+      return { ok: true, value: JSON.parse(line) as unknown };
+    } catch {
+      return { ok: false };
+    }
+  };
+
   const a2uiText = (text: string, start: number, origin: Origin, closed: boolean): void => {
     const body = text.slice(start + A2UI_SENTINEL.length);
     const lines = body.split('\n');
-    const tail = lines.pop() ?? '';
+    const tail = (lines.pop() ?? '').trim();
     const where = { seq: origin.seq, ...(origin.runId !== undefined ? { runId: origin.runId } : {}) };
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (trimmed === '') continue;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(trimmed) as unknown;
-      } catch {
-        finding('unparsed_envelope', 'A line after the A2UI sentinel is not JSON; Threadplane skips it', where);
-        continue;
+    const envelopes = lines.map((line) => line.trim()).filter((line) => line !== '').map(parseLine);
+    // Until the message closes, a last line with no newline is still streaming.
+    const last = closed && tail !== '' ? parseLine(tail) : undefined;
+
+    const whole = last === undefined ? envelopes : [...envelopes, last];
+    if (whole.some(({ value }) => isV1Envelope(value))) {
+      // All or nothing, so every envelope is judged before any applies. Each message has a reader of
+      // its own: a surface another message created is not there to update.
+      const live: LiveSurfaces = new Map();
+      for (const [index, { ok, value }] of whole.entries()) {
+        const refused = ok ? refuseV1(value, live) : 'not JSON';
+        if (refused === undefined) continue;
+        finding(
+          'rejected_envelope',
+          `Threadplane shows none of this A2UI 1.0 message, because of envelope ${String(index + 1)}: ${refused}`,
+          where,
+        );
+        return;
       }
-      applyA2ui(parsed, origin);
+      for (const { value } of whole) applyA2ui(value, origin);
+      return;
     }
-    const last = tail.trim();
-    if (closed && last !== '') {
-      try {
-        JSON.parse(last);
-        finding('unterminated_envelope', 'The last A2UI line has no newline; Threadplane applies a line only once it ends', where);
-      } catch {
-        // A line still streaming, or cut off with its message: nothing to apply yet.
-      }
+
+    // What Threadplane does with a line is only known of a version whose rules are.
+    const unknown = whole.some(({ value }) => isObject(value) && flatVersion(value) === undefined);
+    for (const { ok, value } of envelopes) {
+      if (ok) applyA2ui(value, origin);
+      else finding('unparsed_envelope', `A line after the A2UI sentinel is not JSON${unknown ? '' : '; Threadplane skips it'}`, where);
+    }
+    // A last line that is not JSON was cut off with its message: nothing to apply.
+    if (last?.ok && unknown) applyA2ui(last.value, origin);
+    else if (last?.ok) {
+      finding('unterminated_envelope', 'The last A2UI line has no newline; Threadplane applies a line only once it ends', where);
     }
   };
 
@@ -518,6 +576,25 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
     if (start < 0) return;
     if (text.startsWith(A2UI_SENTINEL, start)) a2uiText(text, start, origin, closed);
     else if (text[start] === '{') specFrom(text.slice(start), origin, 'Assistant text');
+  };
+
+  /** 1.0 surfaces that tool calls have created so far: an app's bridge feeds every call to one store. */
+  const callSurfaces: LiveSurfaces = new Map();
+  /** One call's 1.0 envelopes, up to the first its bridge refuses. */
+  const applyCallV1 = (envelopes: readonly unknown[], origin: Origin): void => {
+    const live: LiveSurfaces = new Map();
+    for (const [index, envelope] of envelopes.entries()) {
+      const refused = refuseV1(envelope, live, callSurfaces);
+      if (refused !== undefined) {
+        finding('rejected_envelope', `Threadplane ignores this call from envelope ${String(index + 1)} on: ${refused}`, {
+          seq: origin.seq,
+          ...(origin.runId !== undefined ? { runId: origin.runId } : {}),
+        });
+        break;
+      }
+      applyA2ui(envelope, origin);
+    }
+    for (const [id, catalogId] of live) callSurfaces.set(id, catalogId);
   };
 
   /** Envelope args as Threadplane reads them: the closed envelopes of the last valid parse. */
@@ -538,7 +615,8 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
     } else {
       envelopes = envelopeList(args)?.list ?? [];
     }
-    for (const envelope of envelopes) applyA2ui(envelope, origin);
+    if (envelopes.some(isV1Envelope)) applyCallV1(envelopes, origin);
+    else for (const envelope of envelopes) applyA2ui(envelope, origin);
   };
 
   // ---- Sources: text and tool calls, newest version per message / call ----
@@ -808,15 +886,18 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
     const chosen = best;
     const origin: Origin = { runId: chosen.runId, framework: 'threadplane', seq: chosen.seq, seqs };
     addStep(chosen.seq, () => {
+      const v1 = chosen.envelopes.some(isV1Envelope);
+      if (v1) applyCallV1(chosen.envelopes, origin);
       const created = new Set<string>();
-      for (const envelope of chosen.envelopes) {
+      for (const envelope of v1 ? [] : chosen.envelopes) {
         if (!isObject(envelope)) continue;
         if (isObject(envelope.createSurface) && typeof envelope.createSurface.surfaceId === 'string') {
           created.add(envelope.createSurface.surfaceId);
         } else if (isObject(envelope.updateComponents) && typeof envelope.updateComponents.surfaceId === 'string') {
           const surfaceId = envelope.updateComponents.surfaceId;
-          // The bridge's safety net: components before any createSurface get one on the basic catalog.
-          if (!created.has(surfaceId) && !surfaces.has(surfaceKey(origin.runId, 'threadplane', 'a2ui', surfaceId))) {
+          // The v0.9 bridge's safety net: components before any createSurface get one on the basic
+          // catalog. 1.0's has none (above), and nothing is known of another version's.
+          if (flatVersion(envelope) === 'v0.9' && !created.has(surfaceId) && !surfaces.has(surfaceKey(origin.runId, 'threadplane', 'a2ui', surfaceId))) {
             applyA2ui({ version: 'v0.9', createSurface: { surfaceId, catalogId: THREADPLANE_BASIC_CATALOG_ID } }, origin);
           }
           created.add(surfaceId);

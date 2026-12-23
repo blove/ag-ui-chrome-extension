@@ -503,6 +503,12 @@ describe('isInjectMessage — the signals arm', () => {
     expect(isInjectMessage(structuredClone(signals))).toBe(true);
   });
 
+  it('accepts a v2 report inside a message whose own version is still 1', () => {
+    const v2 = { ...report, v: 2, adapter: 'ag-ui', wrote: ['interrupts'] };
+    expect(isInjectMessage({ ...signals, report: v2 })).toBe(true);
+    expect(isInjectMessage({ ...signals, v: 2, report: v2 })).toBe(false);
+  });
+
   it('rejects a missing or malformed report', () => {
     expect(isInjectMessage(without(signals, 'report'))).toBe(false);
     expect(isInjectMessage({ ...signals, report: null })).toBe(false);

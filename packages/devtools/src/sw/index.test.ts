@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CaptureRecord } from '../core/model/types';
+import type { ThreadplaneDevtoolsReport } from '../core/signals/report';
 import type { WireFrame } from '../inject/protocol';
 import { MAX_RENDER_RING_CHARS, renderReportChars } from '../core/signals/render-report';
 import { maxSizeRenderReport } from '../test/render-reports';
@@ -2531,6 +2532,46 @@ describe('service worker — Threadplane signal reports', () => {
     send(next, signalsMessage({ seq: 1201 }));
     expect(testHook().signals().at(-1)?.seq).toBe(1201);
     expect(testHook().signalsDropped()).toBe(200);
+  });
+
+  it('keeps a v2 report unchanged: pushed, held for a reopened panel, and across a worker restart', async () => {
+    const V2: ThreadplaneDevtoolsReport = {
+      v: 2,
+      agent: 'agent-2',
+      adapter: 'ag-ui',
+      seq: 1,
+      eventType: 'RUN_FINISHED',
+      wrote: ['interrupts', 'decision', 'inputBlocked'],
+      tMs: 12.5,
+    };
+    const session = new Map<string, unknown>();
+    let restarted = installChrome(session);
+    await loadWorker();
+    await settle();
+
+    const open = panelPort();
+    restarted.connect(open);
+    send(open, { kind: 'subscribe', tabId: 7 });
+    const relay = relayPort(7);
+    restarted.connect(relay);
+    // Beside a v1 report, as on a page that runs an app of each version.
+    send(relay, signalsMessage());
+    send(relay, { v: 1, kind: 'signals', report: V2 });
+    expect(messagesOfKind(open, 'append').map((message) => message.signals?.reports)).toEqual([[REPORT], [V2]]);
+
+    const reopened = panelPort();
+    restarted.connect(reopened);
+    send(reopened, { kind: 'subscribe', tabId: 7 });
+    expect(snapshotOf(reopened).signals.reports).toEqual([REPORT, V2]);
+    await settle(300);
+
+    restarted = installChrome(session);
+    await loadWorker();
+    await settle();
+    const later = panelPort();
+    restarted.connect(later);
+    send(later, { kind: 'subscribe', tabId: 7 });
+    expect(snapshotOf(later).signals).toEqual({ reports: [REPORT, V2], droppedBefore: 0 });
   });
 
   it('declines mirrored reports it cannot read, rather than trusting its own storage', async () => {

@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   AG_UI_SIGNALS,
+  AG_UI_SIGNALS_V2,
   cloneReport,
   isThreadplaneReport,
   LANGGRAPH_SIGNALS,
+  signalVocabulary,
   type ThreadplaneDevtoolsReport,
 } from './report';
 
@@ -29,6 +31,17 @@ const AG_UI_REPORT: ThreadplaneDevtoolsReport = {
   eventType: 'RUN_STARTED',
   wrote: ['status', 'isLoading', 'error', 'interrupt', 'customEvents', 'activities'],
   tMs: 0,
+};
+
+/** An AG-UI session's report: `v: 2`, naming fields the version 1 list never had. */
+const AG_UI_REPORT_V2: ThreadplaneDevtoolsReport = {
+  v: 2,
+  agent: 'a1',
+  adapter: 'ag-ui',
+  seq: 18,
+  eventType: 'RUN_FINISHED',
+  wrote: ['interrupts', 'subagents', 'decision', 'inputBlocked'],
+  tMs: 12.5,
 };
 
 function withField(base: ThreadplaneDevtoolsReport, key: string, value: unknown): unknown {
@@ -72,6 +85,28 @@ describe('the vocabularies (G4)', () => {
       'activities',
       'interruptSession',
     ]);
+    expect(AG_UI_SIGNALS_V2).toEqual([
+      'messages',
+      'status',
+      'error',
+      'toolCalls',
+      'state',
+      'interrupts',
+      'subagents',
+      'plan',
+      'decisions',
+      'usage',
+      'decision',
+      'inputBlocked',
+      'clientTools',
+    ]);
+  });
+
+  it('are chosen by version and adapter; only AG-UI’s changed in version 2', () => {
+    expect(signalVocabulary(1, 'ag-ui')).toEqual(AG_UI_SIGNALS);
+    expect(signalVocabulary(2, 'ag-ui')).toEqual(AG_UI_SIGNALS_V2);
+    expect(signalVocabulary(1, 'langgraph')).toEqual(LANGGRAPH_SIGNALS);
+    expect(signalVocabulary(2, 'langgraph')).toEqual(LANGGRAPH_SIGNALS);
   });
 });
 
@@ -79,6 +114,15 @@ describe('isThreadplaneReport — accepts the contract', () => {
   it('accepts a LangGraph report and an AG-UI report', () => {
     expect(isThreadplaneReport(LANGGRAPH_REPORT)).toBe(true);
     expect(isThreadplaneReport(AG_UI_REPORT)).toBe(true);
+  });
+
+  it('accepts a v2 ag-ui report naming interrupts and subagents', () => {
+    expect(isThreadplaneReport(AG_UI_REPORT_V2)).toBe(true);
+    expect(isThreadplaneReport({ ...AG_UI_REPORT_V2, wrote: [...AG_UI_SIGNALS_V2] })).toBe(true);
+  });
+
+  it('accepts a v2 langgraph report with the v1 list', () => {
+    expect(isThreadplaneReport({ ...LANGGRAPH_REPORT, v: 2, wrote: [...LANGGRAPH_SIGNALS] })).toBe(true);
   });
 
   it('accepts a pseudo-event label as the event type', () => {
@@ -115,8 +159,19 @@ describe('isThreadplaneReport — rejects everything else', () => {
     ['a symbol key', { ...LANGGRAPH_REPORT, [Symbol('extra')]: 1 }],
     ['a missing key', without(LANGGRAPH_REPORT, 'tMs')],
     ['a missing wrote', without(LANGGRAPH_REPORT, 'wrote')],
-    ['version 2', withField(LANGGRAPH_REPORT, 'v', 2)],
+    ['v: 3', withField(AG_UI_REPORT_V2, 'v', 3)],
+    ['v: 0', withField(LANGGRAPH_REPORT, 'v', 0)],
     ['version as a string', withField(LANGGRAPH_REPORT, 'v', '1')],
+    ['version 2 as a string', withField(AG_UI_REPORT_V2, 'v', '2')],
+    // An array holding 2 would find the version 2 list if `v` were only used as a lookup key.
+    ['version 2 in an array', withField(AG_UI_REPORT_V2, 'v', [2])],
+    ['a prototype key as the version', withField(LANGGRAPH_REPORT, 'v', 'constructor')],
+    // Vocabularies do not mix across versions: one name from the other list rejects the report.
+    ['a v2 ag-ui report naming isLoading', withField(AG_UI_REPORT_V2, 'wrote', ['messages', 'isLoading'])],
+    ['a v1 ag-ui report naming interrupts', withField(AG_UI_REPORT, 'wrote', ['messages', 'interrupts'])],
+    ['a v2 langgraph report naming an AG-UI name', { ...LANGGRAPH_REPORT, v: 2, wrote: ['plan'] }],
+    ['a v2 report with an extra key', withField(AG_UI_REPORT_V2, 'value', 'secret')],
+    ['a v2 report without tMs', without(AG_UI_REPORT_V2, 'tMs')],
     ['an empty agent', withField(LANGGRAPH_REPORT, 'agent', '')],
     ['a 65-char agent', withField(LANGGRAPH_REPORT, 'agent', 'a'.repeat(65))],
     ['a numeric agent', withField(LANGGRAPH_REPORT, 'agent', 7)],
@@ -206,6 +261,12 @@ describe('cloneReport', () => {
     expect(clone).toEqual(LANGGRAPH_REPORT);
     expect(clone).not.toBe(LANGGRAPH_REPORT);
     expect(clone.wrote).not.toBe(LANGGRAPH_REPORT.wrote);
+  });
+
+  it('keeps the version it was given: a v2 report rebuilt as v1 would fail its own re-check', () => {
+    const clone = cloneReport(AG_UI_REPORT_V2);
+    expect(clone).toEqual(AG_UI_REPORT_V2);
+    expect(isThreadplaneReport(clone)).toBe(true);
   });
 
   it('drops anything riding on the array or the object', () => {

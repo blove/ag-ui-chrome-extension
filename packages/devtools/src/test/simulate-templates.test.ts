@@ -56,6 +56,10 @@ describe('every template is a valid arm command', () => {
 });
 
 describe('LangGraph templates, through the extension’s own expander', () => {
+  it.each(TEMPLATE_IDS)('%s: sends no human message, which the app would show beside the user’s own', (id) => {
+    expect(JSON.stringify(templateScript('langgraph', id))).not.toContain('"human"');
+  });
+
   it('interrupt: run 1 stops at the interrupt, run 2 completes on resume', () => {
     const script = templateScript('langgraph', 'interrupt');
     if (script.adapter !== 'langgraph') throw new Error('adapter');
