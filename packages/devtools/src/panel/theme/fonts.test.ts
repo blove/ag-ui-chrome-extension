@@ -6,26 +6,23 @@
  * ask for nothing else.
  */
 import { expect, test } from 'vitest';
-import { readRules, readStylesheet } from './read-css';
+import { elementOf, readRules, readStylesheet } from './read-css';
 
 const MONO = 'var(--agui-font-mono)';
 const rules = readRules(readStylesheet('panel.css'));
-
-/** The selector without the state on its end: `.agui-x[data-known='true']:hover` is still `.agui-x`. */
-const element = (selector: string) => selector.replace(/(?:\[[^\]]*\]|::?[\w-]+(?:\([^)]*\))?)+$/, '');
 
 /** What any rule sets in the mono family. A weight for the same element is often in another rule. */
 const monoElements = new Set(
   rules
     .filter((rule) => rule.declarations.get('font-family') === MONO)
-    .flatMap((rule) => rule.selectors.map(element)),
+    .flatMap((rule) => rule.selectors.map(elementOf)),
 );
 
 function declared(property: string): { where: string; value: string; mono: boolean }[] {
   const found = rules.flatMap((rule) => {
     const value = rule.declarations.get(property);
     if (value === undefined) return [];
-    const mono = rule.selectors.some((selector) => monoElements.has(element(selector)));
+    const mono = rule.selectors.some((selector) => monoElements.has(elementOf(selector)));
     return [{ where: rule.selectors.join(', '), value, mono }];
   });
   // None would mean the stylesheet was not read, and would pass.

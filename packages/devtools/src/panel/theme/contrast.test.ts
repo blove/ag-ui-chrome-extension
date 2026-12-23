@@ -17,6 +17,7 @@ import {
   type CssRule,
   type Rgba,
   type Theme,
+  elementOf,
   readRules,
   readStylesheet,
   resolveColor,
@@ -25,6 +26,12 @@ import {
 } from './read-css';
 
 const MINIMUM = 4.5;
+/**
+ * How far apart two fills must be to read as different, as an OKLab distance times 100. The warning
+ * tint is the selection yellow at another opacity, 1.9 to 3.0 away, and could not be told from it. The
+ * closest pair that can be, the error tint in the light theme, is 3.6.
+ */
+const DISTINCT = 3.3;
 
 const tokenRules = readRules(readStylesheet('theme/threadplane-tokens.css'));
 const panelRules = readRules(readStylesheet('panel.css'));
@@ -111,6 +118,27 @@ function ratio(text: Rgba, ground: Rgba): number {
   return (light! + 0.05) / (dark! + 0.05);
 }
 
+/** The distance between two opaque colours in OKLab, times 100. Luminance alone misses a change of hue. */
+function distance(a: Rgba, b: Rgba): number {
+  const oklab = ([r, g, b]: Rgba): [number, number, number] => {
+    const linear = (channel: number) => {
+      const c = channel / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    const [lr, lg, lb] = [linear(r), linear(g), linear(b)];
+    const l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+    const m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+    const s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+    return [
+      0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s,
+      1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s,
+      0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s,
+    ];
+  };
+  const [from, to] = [oklab(a), oklab(b)];
+  return 100 * Math.hypot(from[0] - to[0], from[1] - to[1], from[2] - to[2]);
+}
+
 /** `:root`'s properties, plus any the panel redefines for this exact selector. */
 function propertiesAt(selector: string, theme: Theme): Map<string, string> {
   const properties = rootProperties(rules, theme);
@@ -128,6 +156,12 @@ test('the ratio is the WCAG one', () => {
   expect(ratio([118, 118, 118, 1], [255, 255, 255, 1])).toBeCloseTo(4.54, 2);
   // Half-transparent black over white is mid grey, not black.
   expect(over([0, 0, 0, 0.5], [255, 255, 255, 1])).toEqual([127.5, 127.5, 127.5, 1]);
+});
+
+test('the distance is the OKLab one', () => {
+  // White to black is the whole lightness range. Published OKLab for #FF0000 is (0.628, 0.225, 0.126).
+  expect(distance([255, 255, 255, 1], [0, 0, 0, 1])).toBeCloseTo(100, 1);
+  expect(distance([255, 0, 0, 1], [0, 0, 0, 1])).toBeCloseTo(100 * Math.hypot(0.628, 0.225, 0.126), 1);
 });
 
 test('every --agui colour is a reference to a token', () => {
@@ -311,6 +345,38 @@ describe.each(['light', 'dark'] as const)('%s', (theme) => {
       }
     }
     expect(failures(pairs)).toEqual([]);
+  });
+
+  /**
+   * A selected row among tinted ones has to stand out by its fill: in the event list it gets no other mark. The rows
+   * are found by their selection rule, so a new selectable list is covered without being named here.
+   */
+  test('no other fill on a selectable row looks like selection', () => {
+    const selectable = new Set(
+      panelRules
+        .filter((rule) => backgroundOf(rule) === 'row-selected')
+        .flatMap((rule) => rule.selectors)
+        .filter((selector) => /\[(?:aria-(?:selected|current|pressed)|data-selected)='true'\]$/.test(selector))
+        .map(elementOf),
+    );
+    const alike: string[] = [];
+    const checked = new Set<string>();
+    for (const rule of panelRules) {
+      const fill = backgroundOf(rule);
+      if (fill === undefined || fill === 'row-selected') continue;
+      for (const selector of rule.selectors.filter((s) => selectable.has(elementOf(s)))) {
+        checked.add(selector);
+        for (const [ground, paint] of Object.entries(grounds)) {
+          const apart = distance(over(color(fill), paint), over(color('row-selected'), paint));
+          if (apart < DISTINCT) alike.push(`${fill} over ${ground} (${selector}): ${apart.toFixed(1)}`);
+        }
+      }
+    }
+    // The two severities that do fill a row. Without them this would pass on hover fills alone.
+    expect([...checked]).toEqual(
+      expect.arrayContaining([".agui-event-row[data-severity='error']", ".agui-event-row[data-severity='info']"]),
+    );
+    expect(alike).toEqual([]);
   });
 
   test('the kind colours differ in lightness, not only in hue', () => {

@@ -178,7 +178,6 @@
 .agui-toolbar__button:hover:not(:disabled),
 .agui-event-row:hover,
 .agui-event-row[data-severity='error'],
-.agui-event-row[data-severity='warning'],
 .agui-event-row[data-severity='info'],
 .agui-event-row[aria-selected='true'],
 .agui-event-row[data-severity][aria-selected='true'],
@@ -734,6 +733,9 @@ input[type='checkbox'] {
  * Severity is a hue *and* a border style, so the three ranks stay separable without colour
  * vision. Solid / dashed / dotted reads as increasing lightness of mark, which matches the
  * ranking, and at a 3px gutter on a 22px row it is a texture rather than an alarm.
+ *
+ * Error and info rows are also filled. A warning row is not: its tint is the selection yellow at another
+ * opacity, so among several deprecated events the selected one could not be told from the rest.
  */
 .agui-event-row[data-severity='error'] {
   border-left-style: solid;
@@ -744,7 +746,6 @@ input[type='checkbox'] {
 .agui-event-row[data-severity='warning'] {
   border-left-style: dashed;
   border-left-color: var(--agui-severity-warning);
-  background: var(--agui-severity-warning-bg);
 }
 
 .agui-event-row[data-severity='info'] {
@@ -756,11 +757,12 @@ input[type='checkbox'] {
 /*
  * Two annotated rows in a row must read as TWO findings, not one region.
  *
- * Consecutive tinted rows share an identical fill and an unbroken 3px gutter mark, so a pair
- * of adjacent issues merges into a single block: the badge says 3 and the list looks like 2,
- * which in a validator-first tool misstates the finding count. This severs the pair with a
- * 1px line of the page background — a gap, not another mark — drawn across the full border
- * box so it cuts the gutter as well as the tint. It carries no severity meaning of its own,
+ * Consecutive rows of one severity share an unbroken 3px gutter mark and, for errors and infos,
+ * an identical fill, so a pair of adjacent issues merges into a single block: the badge says 3
+ * and the list looks like 2, which in a validator-first tool misstates the finding count. This
+ * severs the pair with a 1px line of the page background — a gap, not another mark — drawn across
+ * the full border box so it cuts the gutter as well as any tint. Between two warnings, which have
+ * no tint, the gutter is all there is to cut. It carries no severity meaning of its own,
  * so the solid / dashed / dotted channel that makes the three ranks separable without colour
  * vision is untouched, and the same rule works in both schemes because `--agui-bg` is what
  * the list is painted on in each.

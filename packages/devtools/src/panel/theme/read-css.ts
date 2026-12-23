@@ -71,6 +71,11 @@ function readDeclarations(body: string): Map<string, string> {
   return declarations;
 }
 
+/** The selector without the state on its end: `.agui-x[data-known='true']:hover` is still `.agui-x`. */
+export function elementOf(selector: string): string {
+  return selector.replace(/(?:\[[^\]]*\]|::?[\w-]+(?:\([^)]*\))?)+$/, '');
+}
+
 /** The custom properties `:root` states for one theme's block alone, with no fallback to light. */
 export function rootBlock(rules: readonly CssRule[], theme: Theme): Map<string, string> {
   const media = theme === 'dark' ? DARK : '';
