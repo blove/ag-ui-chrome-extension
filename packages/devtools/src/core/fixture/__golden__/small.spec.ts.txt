@@ -52,6 +52,7 @@ async function replay(assistantId: string, frames: CapturedFrame[]) {
 }
 
 // Connection c1: POST http://localhost:2024/threads/t-1/runs/stream.
+// Request, not replayed: {"assistant_id":"agent","input":{"messages":[{"type":"human","content":"hi"}]},"stream_mode":["values","messages-tuple","updates","custom"]}
 const frames_1: CapturedFrame[] = [
   {
     "event": "metadata",
@@ -124,5 +125,5 @@ describe("AG-UI DevTools capture replay: threadplane-localhost-2024-2026-09-30T1
 
     expect(outcome).toBe("success");
     expect(snapshot.messages.find((message) => message.id === "a1")?.content).toBe("Hello");
-  });
+  }, 60000);
 });

@@ -101,6 +101,14 @@ const CASES: Record<string, [ThreadplaneFrame[], ThreadplaneExpectations]> = {
     ],
     { outcome: 'success', answer: { id: 'a2', text: 'Done' }, toolCallNames: ['lookup', 'fetch'] },
   ],
+  'a cut-off OpenAI response claims no answer: its later chunks can be shown under an earlier id': [
+    [
+      aiChunk('resp_1', '', { response_metadata: { model_provider: 'openai', id: 'resp_1' } }),
+      values({ messages: [human] }),
+      aiChunk('lc_run--x', 'Hel', { response_metadata: { model_provider: 'openai' } }),
+    ],
+    { outcome: 'interrupted' },
+  ],
   'state keys named like event fields do not change the event': [
     [values({ type: 'other', namespace: ['x'], messages: [human, ai('a1', 'x')] })],
     { outcome: 'success', answer: { id: 'a1', text: 'x' } },

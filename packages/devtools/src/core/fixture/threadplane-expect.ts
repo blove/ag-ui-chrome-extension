@@ -46,7 +46,8 @@ export function expectationsFor(frames: readonly ThreadplaneFrame[]): Threadplan
   // The stream was cut off in the middle of a new message: no final state ever confirmed it.
   const partial = partialMessage(streamedAfter);
   if (partial === undefined || mentions(root.slice(0, lastValues + 1), partial.id)) return {};
-  return { outcome: 'interrupted', ...(partial.text === '' ? {} : { answer: partial }) };
+  const claimable = partial.text !== '' && !root.slice(0, lastValues + 1).some(isOpenAiChunk);
+  return { outcome: 'interrupted', ...(claimable ? { answer: partial } : {}) };
 }
 
 /** What the final state's transcript says. */
@@ -77,6 +78,15 @@ function partialMessage(frames: readonly ThreadplaneFrame[]): { id: string; text
     text += part;
   }
   return id === undefined ? undefined : { id, text };
+}
+
+/**
+ * A chunk of an OpenAI response. LangChain can stream one response under two message ids, and
+ * Threadplane shows it under the first, so after one of these a later id may not be shown at all.
+ */
+function isOpenAiChunk({ event, data }: ThreadplaneFrame): boolean {
+  if (!isMessagesEvent(event) || !Array.isArray(data)) return false;
+  return data.some((chunk) => isRecord(chunk) && isRecord(chunk['response_metadata']) && chunk['response_metadata']['model_provider'] === 'openai');
 }
 
 /** Whether a frame's state or update reports an interrupt. An empty list is a static breakpoint. */

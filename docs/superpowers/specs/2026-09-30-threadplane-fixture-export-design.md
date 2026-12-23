@@ -116,12 +116,16 @@ ran by hand and wrote into a folder that release removed. What changed:
 - **The request is not replayed (replaces T3).** The spec calls `submit(null)`, which adds no message. A
   session gives a message it submits an id of its own, so submitting the captured one would show it
   twice: once from the submit and once from the captured stream.
+  The captured body stays in the file as a comment.
 - **Assertions are read off the frames, not predicted (replaces T4's port).** The 0.2.0 engine had been
   copied line by line to work out what Threadplane would show, and the copy was wrong once the engine
   changed: an error inside a child graph no longer fails the run, for one. `expectationsFor` now claims only
   what the frames state: how the run ended, the last assistant message in the final state (or the partial
   one a cut-off stream was sending), and the tools the final state says were called. Anything else is left
   out. Its tests hold each claim against a real session.
+- **Captured text cannot steer the test runner.** Vitest reads pragmas such as its environment comment
+  anywhere in a test file, strings included, so a message that mentioned one could stop a whole run. The
+  spec escapes every captured at sign. A captured `__proto__` key is written as a property, not a prototype.
 - **The proof runs in CI (replaces T7).** `@threadplane/langgraph` is a pinned dev dependency, and
   `pnpm verify:threadplane` type-checks and runs the generated specs on it. Given a checkout, it uses that
   checkout's `dist/libs` instead, to try a release before it ships. Bump the pin when Threadplane releases.

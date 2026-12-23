@@ -1,12 +1,16 @@
 import type { JsonlHeader, JsonlLine, JsonlRequest } from '../jsonl/codec';
 import { dialectsOfLines } from '../normalizer/dialect';
 import { commentSafe } from './comment-safe';
+import { testLiteralOf } from './literal';
 import { redactionNote } from './redaction-note';
 import { expectationsFor, type ThreadplaneExpectations } from './threadplane-expect';
 import { frameOf, TO_STREAM_EVENT_SOURCE, type ThreadplaneFrame } from './threadplane-normalizer';
 
 /** The first release whose sessions run without a framework (`createSession`). */
 const THREADPLANE_FLOOR = '0.4';
+
+/** A run of many thousand frames can take longer to replay than Vitest's default of 5 seconds. */
+const TIMEOUT_MS = 60_000;
 
 export interface ThreadplaneSpecOptions {
   /** The spec's own filename, stamped into its header so it can be traced back to the capture. */
@@ -60,15 +64,18 @@ function runIdOf(connection: Connection): string {
 /** The generated assertions (T4): what `expectationsFor` read, and nothing for an absent field. */
 function assertionsOf({ outcome, answer, toolCallNames }: ThreadplaneExpectations): string[] {
   const out: string[] = [];
-  if (outcome !== undefined) out.push(`expect(outcome).toBe(${JSON.stringify(outcome)});`);
+  if (outcome === 'interrupted') {
+    out.push('// The capture ends with no final state, so a session takes the run to have been cut off.');
+  }
+  if (outcome !== undefined) out.push(`expect(outcome).toBe(${testLiteralOf(outcome)});`);
   if (outcome === 'paused') out.push('expect(snapshot.interrupts).not.toHaveLength(0);');
   if (answer !== undefined) {
     out.push(
-      `expect(snapshot.messages.find((message) => message.id === ${JSON.stringify(answer.id)})?.content).toBe(${JSON.stringify(answer.text)});`,
+      `expect(snapshot.messages.find((message) => message.id === ${testLiteralOf(answer.id)})?.content).toBe(${testLiteralOf(answer.text)});`,
     );
   }
   if (toolCallNames !== undefined) {
-    out.push(`expect(snapshot.toolCalls.map((call) => call.name)).toEqual(expect.arrayContaining(${JSON.stringify(toolCallNames)}));`);
+    out.push(`expect(snapshot.toolCalls.map((call) => call.name)).toEqual(expect.arrayContaining([${toolCallNames.map(testLiteralOf).join(', ')}]));`);
   }
   // A capture that states none of them still has to replay without throwing.
   return out.length > 0 ? out : ['expect(outcome).toBeDefined();'];
@@ -99,7 +106,7 @@ async function replay(assistantId: string, frames: CapturedFrame[]) {
  */
 function framesLiteral(frames: readonly ThreadplaneFrame[]): string {
   if (frames.length === 0) return '[]';
-  const elements = frames.map((frame) => `${indent(JSON.stringify(frame, null, 2), '  ')} as CapturedFrame`);
+  const elements = frames.map((frame) => `${indent(testLiteralOf(frame), '  ')} as CapturedFrame`);
   return `[\n${elements.join(',\n')}\n]`;
 }
 
@@ -134,15 +141,16 @@ export function toThreadplaneSpec(lines: readonly JsonlLine[], options: Threadpl
     const origin = connection.request === undefined ? 'no request line was captured' : commentSafe(`${connection.request.method} ${connection.request.url}`);
 
     constants.push(`// Connection ${commentSafe(connection.connId)}: ${origin}.`);
+    if (body !== undefined && body !== null) constants.push(`// Request, not replayed: ${commentSafe(JSON.stringify(body))}`);
     constants.push(`const ${framesName}: CapturedFrame[] = ${framesLiteral(connection.frames)};`);
     constants.push('');
 
     const asserted = assertionsOf(expectationsFor(connection.frames));
     const read = asserted.some((line) => line.includes('snapshot.')) ? 'outcome, snapshot' : 'outcome';
-    const statements = [`const { ${read} } = await replay(${JSON.stringify(assistantId)}, ${framesName});`, '', ...asserted];
+    const statements = [`const { ${read} } = await replay(${testLiteralOf(assistantId)}, ${framesName});`, '', ...asserted];
     cases.push(
-      `  it(${JSON.stringify(`replays connection ${connection.connId} (run ${runIdOf(connection)})`)}, async () => {\n` +
-        `${indent(statements.join('\n'), '    ')}\n  });`,
+      `  it(${testLiteralOf(`replays connection ${connection.connId} (run ${runIdOf(connection)})`)}, async () => {\n` +
+        `${indent(statements.join('\n'), '    ')}\n  }, ${String(TIMEOUT_MS)});`,
     );
   });
 
@@ -169,7 +177,7 @@ type CapturedFrame = { event: string; data: unknown };
 ${TO_STREAM_EVENT_SOURCE}
 ${REPLAY_SOURCE}
 ${constants.join('\n')}
-describe(${JSON.stringify(`AG-UI DevTools capture replay: ${options.filename}`)}, () => {
+describe(${testLiteralOf(`AG-UI DevTools capture replay: ${options.filename}`)}, () => {
 ${cases.join('\n\n')}
 });
 `;

@@ -36,6 +36,14 @@ function caseOf(text: string, connId: string): string {
   return text.slice(start, end);
 }
 
+/** The first connection's frames, as the generated file's own source evaluates them. */
+function framesIn(source: string): unknown[] {
+  const start = source.indexOf('const frames_1');
+  const literal = source.slice(start, source.indexOf('\n];', start) + 3);
+  const js = ts.transpileModule(literal, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  return new Function(`${js}\nreturn frames_1;`)() as unknown[];
+}
+
 /** Every identifier the TypeScript scanner sees outside comments, strings and templates' text. */
 function codeIdentifiers(source: string): string[] {
   const scanner = ts.createScanner(ts.ScriptTarget.ES2022, true, ts.LanguageVariant.Standard, source);
@@ -156,6 +164,40 @@ describe('toThreadplaneSpec (T2, T3, T5)', () => {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
     });
     expect((diagnostics ?? []).filter((d) => d.category === ts.DiagnosticCategory.Error)).toEqual([]);
+  });
+
+  test('no captured text can steer Vitest, which reads pragmas out of a test file’s strings and comments', () => {
+    // Assembled, because Vitest would obey them in this file too.
+    const pragmas = ['see ', 'vitest-environment-options to {} ', 'vitest-environment comment ', 'jest-environment jsdom\n// ', 'module-tag slow'].join('@');
+    const out = spec(
+      langGraphJsonl([{ event: 'metadata', data: { run_id: pragmas } }, { event: 'values', data: { messages: [human, { type: 'ai', id: pragmas, content: pragmas }] } }], {
+        connId: pragmas,
+        url: `http://localhost:2024/${pragmas}`,
+        body: { assistant_id: pragmas, input: { [pragmas]: pragmas } },
+      }).replace('"url":"http://localhost:2024"', `"url":${JSON.stringify(pragmas)}`),
+    );
+    expect(out).not.toMatch(/@(?:vitest|jest)-|@module-tag/);
+    // The text itself survives: it is only spelled differently.
+    expect((framesIn(out)[1] as { data: { messages: { content: string }[] } }).data.messages[1]?.content).toBe(pragmas);
+  });
+
+  test('the frames evaluate to exactly what was captured, a __proto__ key included', () => {
+    const data = JSON.parse(
+      '{"messages":[],"__proto__":{"a":1},"text":"\\"__proto__\\": 1","quoted\\"__proto__":2,"deep":[{"__proto__":null,"at":"me@example.com"}]}',
+    ) as unknown;
+    const frames = framesIn(spec(langGraphJsonl([{ event: 'values', data }])));
+    expect(JSON.stringify(frames)).toBe(JSON.stringify([{ event: 'values', data }]));
+  });
+
+  test('shows the request without replaying it, so a prompt or resume value can still be read', () => {
+    const out = spec(langGraphJsonl(smallFrames, { body: { assistant_id: 'trip', command: { resume: 'yes */\u2028' } } }));
+    expect(out).toContain('// Request, not replayed: {"assistant_id":"trip","command":{"resume":"yes * / "}}\n');
+    expect(spec(langGraphJsonl(smallFrames, { method: 'GET', body: null }))).not.toContain('// Request');
+  });
+
+  test('a run with no final state says why it is asserted as interrupted', () => {
+    const body = caseOf(spec(langGraphJsonl([aiChunk('a1', 'Hel')])), 'c1');
+    expect(body).toMatch(/\/\/ .*no final state.*\n\s*expect\(outcome\)\.toBe\("interrupted"\);/);
   });
 
   test('a header field of the wrong type in an imported file does not throw', () => {

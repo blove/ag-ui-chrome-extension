@@ -10,6 +10,7 @@
  */
 import type { JsonlHeader, JsonlLine } from '../../core/jsonl/codec';
 import { commentSafe } from '../../core/fixture/comment-safe';
+import { literalOf } from '../../core/fixture/literal';
 import { redactionNote } from '../../core/fixture/redaction-note';
 import { dialectsOfLines } from '../../core/normalizer/dialect';
 
@@ -51,7 +52,7 @@ export function toFixtureModule(lines: readonly JsonlLine[], filename: string): 
 /** LangGraph Platform frames: \`event\` is the SSE event name, \`data\` its payload. */
 export type LangGraphFrame = { event: string; data: unknown };
 
-export const langGraphEvents: LangGraphFrame[] = ${JSON.stringify(langGraphFrames, null, 2)};
+export const langGraphEvents: LangGraphFrame[] = ${literalOf(langGraphFrames)};
 `;
   const langGraphNote =
     langGraphFrames.length === 0
@@ -86,7 +87,7 @@ ${langGraphNote} */
 /** The loose event shape this capture holds. An unknown \`type\` is data, not an error. */
 export type AguiEvent = { type: string; [key: string]: unknown };
 
-export const events: AguiEvent[] = ${JSON.stringify(events, null, 2)} as AguiEvent[];
+export const events: AguiEvent[] = ${literalOf(events)} as AguiEvent[];
 ${langGraphBlock}
 export default ${defaultExport};
 `;

@@ -98,7 +98,23 @@ function captures(): Capture[] {
       },
     },
   ]);
+  // Text that would steer Vitest from inside the generated file, and a key that would set a
+  // prototype there. The at signs are joined on so that no tool reads the pragmas in this file.
+  const pragmas = ['Put the ', 'vitest-environment comment first, or ', 'vitest-environment-options to pass JSON.\n// ', 'module-tag slow'].join('@');
+  const hostile = langGraphJsonl(
+    [
+      { event: 'metadata', data: { run_id: pragmas } },
+      {
+        event: 'values',
+        data: JSON.parse(
+          `{"messages":[{"type":"human","id":"h1","content":"hi"},{"type":"ai","id":"a1","content":${JSON.stringify(pragmas)}}],"__proto__":{"a":1},"__interrupt__":[{"id":"i1","value":{"__proto__":{"b":1}}}]}`,
+        ) as unknown,
+      },
+    ],
+    { connId: pragmas, body: { assistant_id: pragmas, input: { [pragmas]: pragmas } } },
+  );
   return [
+    { name: 'hostile', jsonl: hostile },
     { name: 'lg-reasoning', jsonl: reasoning },
     { name: 'lg-tools-subgraph', jsonl: langGraphJsonl(tools.frames) },
     { name: 'lg-interrupt', jsonl: langGraphJsonl(interrupt.frames) },
@@ -122,6 +138,14 @@ function specFor(capture: Capture, groups: RedactionGroup[], filename: string): 
   if (spec === null) throw new Error(`${capture.name}: no LangGraph connection in the export`);
   return spec;
 }
+
+/** The start of each kind of assertion the export can write. */
+const ASSERTIONS = [
+  'expect(outcome).toBe("',
+  'expect(snapshot.interrupts)',
+  'expect(snapshot.messages.find(',
+  'expect(snapshot.toolCalls.map(',
+] as const;
 
 /** Flip the first outcome assertion. */
 function mutate(spec: string): { spec: string; description: string } | undefined {
@@ -250,10 +274,13 @@ async function main(): Promise<number> {
   };
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
+  process.on('SIGHUP', onSignal);
 
   let vitest: RunResult;
   let tsc: RunResult;
   const written: string[] = [];
+  // A generator that stopped asserting would still pass both checks, so every kind must appear.
+  const asserted = new Map<string, number>(ASSERTIONS.map((kind) => [kind, 0]));
   let mutation: string | undefined;
   try {
     for (const capture of captures()) {
@@ -269,6 +296,7 @@ async function main(): Promise<number> {
           mutation = `${filename}: ${mutated.description}`;
         }
         writeFileSync(join(outDir, filename), spec);
+        for (const kind of ASSERTIONS) asserted.set(kind, (asserted.get(kind) ?? 0) + spec.split(kind).length - 1);
         written.push(filename);
       }
     }
@@ -294,7 +322,11 @@ async function main(): Promise<number> {
   console.log(`vitest:      ${vitest.code === 0 ? 'passed' : `FAILED (exit ${String(vitest.code)})`}`);
   for (const line of vitestSummary(vitest.output)) console.log(`             ${line}`);
 
-  const ok = tsc.code === 0 && vitest.code === 0;
+  const missing = ASSERTIONS.filter((kind) => asserted.get(kind) === 0);
+  console.log(`assertions:  ${[...asserted].map(([kind, count]) => `${String(count)} ${kind}`).join(', ')}`);
+  if (missing.length > 0) console.log(`MISSING:     no spec asserts ${missing.join(' or ')}`);
+
+  const ok = tsc.code === 0 && vitest.code === 0 && missing.length === 0;
   console.log(`result:      ${ok ? 'PASS' : 'FAIL'}`);
   return ok ? 0 : 1;
 }
