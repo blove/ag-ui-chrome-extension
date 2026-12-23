@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  A2UI_1_0_BASIC_CATALOG_ID,
   A2UI_SCHEMA_CONTEXT_DESCRIPTION,
   BASIC_CATALOG_REQUIRED,
   COPILOTKIT_BASIC_CATALOG_ID,
   THREADPLANE_BASIC_CATALOG_ID,
   basicCatalog,
+  catalogForSurface,
   contextCatalog,
   registryCatalog,
 } from './catalog';
+import type { GenuiSurface } from './extract';
 
 /** The entry CopilotKit's `A2UICatalogContext` ships: `extractCatalogComponentSchemas` output, stringified. */
 function schemaEntry(value: unknown): { description: string; value: string } {
@@ -74,6 +77,44 @@ describe('basicCatalog (inferred)', () => {
     expect(catalog.catalogId).toBe(THREADPLANE_BASIC_CATALOG_ID);
     expect(basicCatalog('copilotkit').catalogId).toBe(COPILOTKIT_BASIC_CATALOG_ID);
     expect(catalog.ids).toEqual([THREADPLANE_BASIC_CATALOG_ID, COPILOTKIT_BASIC_CATALOG_ID]);
+  });
+});
+
+describe('catalogForSurface, by A2UI version', () => {
+  const surface = (extra: Partial<GenuiSurface>): GenuiSurface => ({
+    key: 's',
+    id: 's',
+    framework: 'threadplane',
+    format: 'a2ui',
+    components: new Map(),
+    sourceSeqs: [1],
+    duplicateIds: [],
+    ...extra,
+  });
+  const context = { runs: [], requests: [] };
+
+  it('assumes the 1.0 basic catalog for a 1.0 surface that names it, or names none', () => {
+    for (const catalogId of [A2UI_1_0_BASIC_CATALOG_ID, undefined]) {
+      const catalog = catalogForSurface(surface({ a2uiVersion: 'v1.0', ...(catalogId !== undefined ? { catalogId } : {}) }), context);
+      expect(catalog?.basis).toBe('inferred');
+      expect(catalog?.catalogId).toBe(A2UI_1_0_BASIC_CATALOG_ID);
+      expect([...(catalog?.components.keys() ?? [])]).toEqual(Object.keys(BASIC_CATALOG_REQUIRED));
+      // The one difference between the two versions' schemas.
+      expect(catalog?.components.get('TextField')?.required).toEqual(['label', 'value']);
+    }
+  });
+
+  it('assumes nothing for a surface that names a catalog its own version does not define', () => {
+    expect(catalogForSurface(surface({ a2uiVersion: 'v1.0', catalogId: 'https://example.com/ours.json' }), context)).toBeUndefined();
+    expect(catalogForSurface(surface({ a2uiVersion: 'v1.0', catalogId: THREADPLANE_BASIC_CATALOG_ID }), context)).toBeUndefined();
+    expect(catalogForSurface(surface({ a2uiVersion: 'v0.9', catalogId: A2UI_1_0_BASIC_CATALOG_ID }), context)).toBeUndefined();
+    expect(catalogForSurface(surface({ a2uiVersion: 'v0.8' }), context)).toBeUndefined();
+  });
+
+  it('still assumes the v0.9 one for a v0.9 surface', () => {
+    const catalog = catalogForSurface(surface({ a2uiVersion: 'v0.9', catalogId: THREADPLANE_BASIC_CATALOG_ID }), context);
+    expect(catalog?.catalogId).toBe(THREADPLANE_BASIC_CATALOG_ID);
+    expect(catalog?.components.get('TextField')?.required).toEqual(['label']);
   });
 });
 

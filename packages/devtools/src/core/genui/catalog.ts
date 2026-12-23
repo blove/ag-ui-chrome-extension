@@ -7,7 +7,8 @@
  * (`@copilotkit/a2ui-renderer` `extractCatalogComponentSchemas`; the middleware reads the same entry).
  * A Threadplane render report's registry (part A2) is exact too, names only.
  *
- * INFERRED otherwise: the A2UI v0.9 basic catalog, which both frameworks register by default. It is
+ * INFERRED otherwise: the basic catalog of the surface's A2UI version (v0.9, or 1.0 for Threadplane
+ * since 0.4), which both frameworks register by default. It is
  * a guess about the app — an app is free to register more — so every finding made against it says
  * so. Threadplane's registry is never on the wire.
  *
@@ -21,6 +22,8 @@ export const THREADPLANE_BASIC_CATALOG_ID = 'https://a2ui.org/specification/v0_9
 /** CopilotKit's id for the same catalog (`a2ui-renderer` `BASIC_CATALOG_ID`, the middleware's default). */
 export const COPILOTKIT_BASIC_CATALOG_ID = 'https://a2ui.org/specification/v0_9/basic_catalog.json';
 export const BASIC_CATALOG_IDS: readonly string[] = [THREADPLANE_BASIC_CATALOG_ID, COPILOTKIT_BASIC_CATALOG_ID];
+/** A2UI 1.0's own id for its basic catalog (`@threadplane/a2ui` `basicCatalogId`). */
+export const A2UI_1_0_BASIC_CATALOG_ID = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 
 /**
  * The context-entry description CopilotKit's renderer and `@ag-ui/a2ui-middleware` (v0.0.10) both
@@ -54,6 +57,8 @@ export const BASIC_CATALOG_REQUIRED: Readonly<Record<string, readonly string[]>>
   Slider: ['value', 'max'],
   DateTimeInput: ['value'],
 };
+/** What the 1.0 basic catalog requires differently: the same 18 components, and one more prop. */
+const BASIC_CATALOG_REQUIRED_1_0: typeof BASIC_CATALOG_REQUIRED = { ...BASIC_CATALOG_REQUIRED, TextField: ['label', 'value'] };
 
 export type CatalogBasis = 'exact' | 'inferred';
 
@@ -77,14 +82,18 @@ export interface GenuiCatalog {
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The inferred basic catalog, advertised under `framework`'s own id for it. */
-export function basicCatalog(framework: GenuiFramework): GenuiCatalog {
+/** The inferred basic catalog: in v0.9 advertised under `framework`'s own id for it, in 1.0 under one id. */
+export function basicCatalog(framework: GenuiFramework, version: 'v0.9' | 'v1.0' = 'v0.9'): GenuiCatalog {
+  const v1 = version === 'v1.0';
+  const v09Id = framework === 'copilotkit' ? COPILOTKIT_BASIC_CATALOG_ID : THREADPLANE_BASIC_CATALOG_ID;
   return {
     basis: 'inferred',
     source: 'a2ui-basic',
-    catalogId: framework === 'copilotkit' ? COPILOTKIT_BASIC_CATALOG_ID : THREADPLANE_BASIC_CATALOG_ID,
-    ids: BASIC_CATALOG_IDS,
-    components: new Map(Object.entries(BASIC_CATALOG_REQUIRED).map(([name, required]) => [name, { required }])),
+    catalogId: v1 ? A2UI_1_0_BASIC_CATALOG_ID : v09Id,
+    ids: v1 ? [A2UI_1_0_BASIC_CATALOG_ID] : BASIC_CATALOG_IDS,
+    components: new Map(
+      Object.entries(v1 ? BASIC_CATALOG_REQUIRED_1_0 : BASIC_CATALOG_REQUIRED).map(([name, required]) => [name, { required }]),
+    ),
     knowsRequired: true,
   };
 }
@@ -174,8 +183,8 @@ export interface CatalogContext {
  * - A Threadplane surface with a reported registry (`registryFor`, else `registry`): that registry
  *   (exact, names only).
  * - A CopilotKit surface whose run's request carried the schema context entry: that (exact).
- * - An A2UI v0.9 surface naming no catalog or a basic one: the basic catalog (inferred). A surface
- *   naming some other catalog is rendered with one we cannot see, so it gets none.
+ * - An A2UI v0.9 or 1.0 surface naming no catalog, or its own version's basic one: that basic catalog
+ *   (inferred). A surface naming some other catalog is rendered with one we cannot see, so it gets none.
  * - json-render, A2UI v0.8, and a lifecycle-only placeholder: none.
  */
 export function catalogForSurface(surface: GenuiSurface, context: CatalogContext): GenuiCatalog | undefined {
@@ -188,7 +197,7 @@ export function catalogForSurface(surface: GenuiSurface, context: CatalogContext
     const exact = request === undefined ? undefined : contextCatalog(request.input);
     if (exact !== undefined) return exact;
   }
-  if (surface.a2uiVersion !== 'v0.9') return undefined;
-  if (surface.catalogId !== undefined && !BASIC_CATALOG_IDS.includes(surface.catalogId)) return undefined;
-  return basicCatalog(surface.framework);
+  if (surface.a2uiVersion !== 'v0.9' && surface.a2uiVersion !== 'v1.0') return undefined;
+  const basic = basicCatalog(surface.framework, surface.a2uiVersion);
+  return surface.catalogId === undefined || basic.ids.includes(surface.catalogId) ? basic : undefined;
 }

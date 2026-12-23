@@ -8,9 +8,9 @@
  * WHERE A SURFACE COMES FROM
  *
  *   Threadplane (`@threadplane/chat`), over AG-UI or LangGraph:
- *   - assistant text that starts with `---a2ui_JSON---`, then A2UI v0.9 JSONL envelopes. Threadplane's
- *     parser applies a line only once its newline arrives (`createA2uiMessageParser`), so a final
- *     unterminated line is reported, not applied;
+ *   - assistant text that starts with `---a2ui_JSON---`, then A2UI JSONL envelopes (1.0 from
+ *     Threadplane 0.4, v0.9 before). Threadplane's parser applies a line only once its newline
+ *     arrives (`createA2uiMessageParser`), so a final unterminated line is reported, not applied;
  *   - assistant text whose first character is `{`: a json-render spec `{root, elements}`
  *     (`content-classifier.ts`);
  *   - `a2ui-partial` custom events `{tool_call_id, args_so_far}` — AG-UI `CUSTOM.value`, LangGraph
@@ -65,11 +65,11 @@ export interface GenuiSurface {
   id: string;
   framework: GenuiFramework;
   format: GenuiFormat;
-  a2uiVersion?: 'v0.8' | 'v0.9';
+  a2uiVersion?: 'v0.8' | 'v0.9' | 'v1.0';
   catalogId?: string;
   runId?: string;
   components: Map<string, GenuiComponent>;
-  /** v0.9: `root` when a component has that id; v0.8: `beginRendering.root`; json-render: `spec.root`. */
+  /** v0.9 and 1.0: `root` when a component has that id; v0.8: `beginRendering.root`; json-render: `spec.root`. */
   root?: string;
   /** Every frame that contributed, ascending. */
   sourceSeqs: number[];
@@ -350,7 +350,7 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
     delete state.declaredRoot;
   };
 
-  /** Apply one A2UI operation (v0.9 or v0.8). Returns the surface it touched. */
+  /** Apply one A2UI operation (1.0, v0.9 or v0.8). Returns the surface it touched. */
   const applyA2ui = (raw: unknown, origin: Origin): SurfaceState | undefined => {
     const where = { seq: origin.seq, ...(origin.runId !== undefined ? { runId: origin.runId } : {}) };
     if (!isObject(raw)) {
@@ -369,12 +369,14 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
       return undefined;
     }
     const existing = surfaces.get(surfaceKey(origin.runId, origin.framework, 'a2ui', surfaceId));
+    // 1.0 kept v0.9's operation names, so only the envelope's own `version` tells the two apart.
+    const flatVersion = raw.version === '1.0' ? 'v1.0' : 'v0.9';
     switch (key) {
       case 'createSurface':
       case 'beginRendering': {
         const state = surfaceFor(origin, 'a2ui', surfaceId);
         restart(state);
-        state.surface.a2uiVersion = key === 'createSurface' ? 'v0.9' : 'v0.8';
+        state.surface.a2uiVersion = key === 'createSurface' ? flatVersion : 'v0.8';
         if (typeof body.catalogId === 'string') state.surface.catalogId = body.catalogId;
         if (key === 'beginRendering' && typeof body.root === 'string') state.declaredRoot = body.root;
         return state;
@@ -382,7 +384,7 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
       case 'updateComponents':
       case 'surfaceUpdate': {
         const state = surfaceFor(origin, 'a2ui', surfaceId);
-        state.surface.a2uiVersion ??= key === 'updateComponents' ? 'v0.9' : 'v0.8';
+        state.surface.a2uiVersion ??= key === 'updateComponents' ? flatVersion : 'v0.8';
         if (!Array.isArray(body.components)) {
           finding('unparsed_envelope', `An A2UI ${key} whose components is not a list`, { ...where, surfaceKey: state.surface.key });
           return state;
@@ -815,8 +817,9 @@ export function extractSurfaces(capture: GenuiCapture): GenuiExtraction {
           created.add(envelope.createSurface.surfaceId);
         } else if (isObject(envelope.updateComponents) && typeof envelope.updateComponents.surfaceId === 'string') {
           const surfaceId = envelope.updateComponents.surfaceId;
-          // The bridge's safety net: components before any createSurface get one on the basic catalog.
-          if (!created.has(surfaceId) && !surfaces.has(surfaceKey(origin.runId, 'threadplane', 'a2ui', surfaceId))) {
+          // The v0.9 bridge's safety net: components before any createSurface get one on the basic
+          // catalog. The 1.0 bridge has none.
+          if (envelope.version !== '1.0' && !created.has(surfaceId) && !surfaces.has(surfaceKey(origin.runId, 'threadplane', 'a2ui', surfaceId))) {
             applyA2ui({ version: 'v0.9', createSurface: { surfaceId, catalogId: THREADPLANE_BASIC_CATALOG_ID } }, origin);
           }
           created.add(surfaceId);
