@@ -29,7 +29,7 @@ export const ADAPTER_LABELS: Readonly<Record<SimAdapter, string>> = { 'ag-ui': '
  * is not a Threadplane development build simply has no listener, which is the ordinary case.
  */
 export const NO_HOOK_MESSAGE =
-  'no Threadplane hook answered — the app must be a Threadplane development build with an agent created on the page. If it is, update Threadplane: some versions have no hook.';
+  'no Threadplane hook answered — the app must be a Threadplane development build with an agent created on the page. If it is, update Threadplane: some versions have no hook. Also check that its createSession passes on the whole context (...context): picking fields from it leaves the hook out.';
 export const NO_HOOK_AFTER_MS = 2000;
 
 /** R7: the arm reaches the top frame's agent only. */

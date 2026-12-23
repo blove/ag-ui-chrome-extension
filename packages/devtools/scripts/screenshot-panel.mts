@@ -1674,7 +1674,7 @@ async function checkRuns(browser: Browser, origin: string): Promise<void> {
 
 /** G7, verbatim — the gate holds the wording a person reads, not just the unit test's constant. */
 const SIGNALS_EMPTY =
-  'No Threadplane devtools events on this page. The Signals view needs a Threadplane app in development mode. If yours is, update Threadplane: some versions send no events.';
+  'No Threadplane devtools events on this page. The Signals view needs a Threadplane app in development mode. If yours is, update Threadplane: some versions send no events. Also check that its createSession passes on the whole context (...context): picking fields from it leaves the events out.';
 
 async function openSignals(page: Page): Promise<void> {
   await page.click('button[role="tab"][id="agui-tab-signals"]');

@@ -38,7 +38,7 @@ describe('Signals tab', () => {
     renderTab(live([]));
     const empty = screen.getByText(SIGNALS_EMPTY_TEXT);
     expect(SIGNALS_EMPTY_TEXT).toBe(
-      'No Threadplane devtools events on this page. The Signals view needs a Threadplane app in development mode. If yours is, update Threadplane: some versions send no events.',
+      'No Threadplane devtools events on this page. The Signals view needs a Threadplane app in development mode. If yours is, update Threadplane: some versions send no events. Also check that its createSession passes on the whole context (...context): picking fields from it leaves the events out.',
     );
     expect(FAULT_WORDS.exec(empty.closest('section')?.textContent ?? '')).toBeNull();
   });

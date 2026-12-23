@@ -15,7 +15,8 @@
 >
 > G7's text no longer names a version, because no single minimum is true. It now reads: "No
 > Threadplane devtools events on this page. The Signals view needs a Threadplane app in development
-> mode. If yours is, update Threadplane: some versions send no events."
+> mode. If yours is, update Threadplane: some versions send no events. Also check that its
+> createSession passes on the whole context (...context): picking fields from it leaves the events out."
 
 ## 1. What can be observed
 

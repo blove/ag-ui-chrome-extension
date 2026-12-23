@@ -184,7 +184,7 @@ describe('Simulate tab — the arm list', () => {
     });
     expect(screen.getByText(NO_HOOK_MESSAGE)).toBeTruthy();
     expect(NO_HOOK_MESSAGE).toBe(
-      'no Threadplane hook answered — the app must be a Threadplane development build with an agent created on the page. If it is, update Threadplane: some versions have no hook.',
+      'no Threadplane hook answered — the app must be a Threadplane development build with an agent created on the page. If it is, update Threadplane: some versions have no hook. Also check that its createSession passes on the whole context (...context): picking fields from it leaves the hook out.',
     );
     expect(FAULT_WORDS.exec(NO_HOOK_MESSAGE)).toBeNull();
   });
