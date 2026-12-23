@@ -11,7 +11,6 @@
  *   `MIXED_TEXT`.
  * - Text on a parent's background, where the parent is not one of the tints or plain grounds.
  * - The cascade. Each rule is measured with the values it states itself.
- * - The accent as text, until the rules that use it that way have moved to the pressed colours.
  */
 import { describe, expect, test } from 'vitest';
 import {
@@ -55,28 +54,30 @@ const PLAIN: Record<string, readonly string[]> = {
   'background-color': ['transparent'],
   'background-image': ['none'],
 };
-/** The declarations that may paint something else, as `selector { property }`. None is behind text. */
-const PAINT_EXCEPTIONS = [
-  // The hatch on a stall, drawn from the error colour.
+/**
+ * The declarations that may paint a hatch, as `selector { property }`. A ratio cannot be taken from a
+ * pattern, so only a mark that holds no text may have one, and its colours are still `--agui` names.
+ */
+const HATCHES = [
   '.agui-waterfall__stall { background }',
-  // Raw colours the shapes pass replaces with variables. Remove each entry with its colour.
-  '.agui-run-selector__popup { box-shadow }',
   ".agui-waterfall__bar[data-open='true'] { background-image }",
 ];
+/** A gradient whose colour stops are `--agui` names or nothing at all. */
+const HATCH =
+  /^repeating-linear-gradient\(\s?\d+deg(?:, (?:var\(--agui-[\w-]+\)|transparent)(?: \d+(?:px)?){2})+\s?\)$/;
 const STATE_TEXT = ['danger', 'warning', 'severity-error', 'severity-warning', 'severity-info'];
 const JSON_TEXT = ['json-key', 'json-string', 'json-number', 'json-keyword'];
 /**
  * Every colour set as text by a rule with no background of its own, whichever rule it is. A rule that
- * has one is measured on it instead. The accent is skipped because it is not a text colour: the rules
- * that still use it as one are being moved to the pressed colours, and the skip goes when none is left.
+ * has one is measured on it instead.
  */
 const TEXT_IN_USE = new Set(
   panelRules
     .filter((rule) => backgroundOf(rule) === undefined)
     .map((rule) => aguiName(rule.declarations.get('color')))
-    .filter((name) => name !== undefined && name !== 'accent'),
+    .filter((name) => name !== undefined),
 ) as Set<string>;
-const KINDS = ['bar-run', 'bar-message', 'bar-tool', 'bar-step'];
+const KINDS = ['bar-run', 'bar-message', 'bar-tool', 'bar-step', 'bar-error'];
 
 /** The name in `var(--agui-<name>)`, or undefined for any other value. */
 function aguiName(value: string | undefined): string | undefined {
@@ -158,13 +159,34 @@ test('every rule paints with the --agui names', () => {
           : aguiName(value) !== undefined || plain.includes(value.toLowerCase());
       if (allowed) continue;
       const where = `${rule.selectors.join(', ')} { ${property} }`;
-      if (PAINT_EXCEPTIONS.includes(where)) used.add(where);
+      if (HATCHES.includes(where) && HATCH.test(value)) used.add(where);
       else unexpected.push(`${where}: ${value}`);
     }
   }
   expect(unexpected).toEqual([]);
-  // An exception nothing uses would excuse the next raw colour written there.
-  expect([...used].sort()).toEqual([...PAINT_EXCEPTIONS].sort());
+  // An entry nothing uses would excuse the next pattern written there.
+  expect([...used].sort()).toEqual([...HATCHES].sort());
+});
+
+/**
+ * Yellow means "this one is selected", and stops meaning it as soon as a button or a link is yellow
+ * too. The dark theme's focus ring is the same yellow by way of `--agui-focus`, not of the accent.
+ */
+test('the accent paints selection and nothing else', () => {
+  const uses = panelRules
+    .filter((rule) => !rule.selectors.includes(':root'))
+    .filter((rule) => [...rule.declarations.values()].some((value) => value.includes('--agui-accent)')))
+    .flatMap((rule) => rule.selectors);
+  expect(uses.length).toBeGreaterThan(0);
+  expect(uses.filter((selector) => !/\[aria-(?:selected|checked)='true'\]$/.test(selector))).toEqual([]);
+});
+
+test('every focus ring is drawn in the focus colour', () => {
+  const rings = panelRules.filter((rule) => rule.selectors.some((s) => s.includes(':focus-visible')));
+  expect(rings.length).toBeGreaterThan(0);
+  for (const rule of rings) {
+    expect(rule.declarations.get('outline'), rule.selectors.join(', ')).toBe('2px solid var(--agui-focus)');
+  }
 });
 
 /**
@@ -212,7 +234,11 @@ describe.each(['light', 'dark'] as const)('%s', (theme) => {
 
   test('a pressed control', () => {
     expect(
-      failures([['pressed-fg on pressed-bg', color('pressed-fg'), color('pressed-bg')]]),
+      failures(
+        ['pressed-bg', 'pressed-hover'].map(
+          (ground) => [`pressed-fg on ${ground}`, color('pressed-fg'), color(ground)] as const,
+        ),
+      ),
     ).toEqual([]);
   });
 
@@ -238,8 +264,7 @@ describe.each(['light', 'dark'] as const)('%s', (theme) => {
     for (const rule of panelRules) {
       const background = backgroundOf(rule);
       const text = aguiName(rule.declarations.get('color'));
-      // The accent is skipped here for the reason given at TEXT_IN_USE.
-      if (background === undefined || text === undefined || text === 'accent') continue;
+      if (background === undefined || text === undefined) continue;
       for (const selector of rule.selectors) {
         const properties = propertiesAt(selector, theme);
         for (const [name, paint] of beneath) {

@@ -46,6 +46,8 @@
   --tp-info-text: #15253E;
   --tp-json-string: #15253E;
   --tp-json-number: #5A00C8;
+  --tp-shadow: rgba(0, 0, 0, 0.25);
+  --tp-stripe: rgba(255, 255, 255, 0.45);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -82,5 +84,7 @@
     --tp-info-text: #8FB3E8;
     --tp-json-string: #8FB3E8;
     --tp-json-number: #A98BF0;
+    --tp-shadow: rgba(0, 0, 0, 0.25);
+    --tp-stripe: rgba(255, 255, 255, 0.45);
   }
 }

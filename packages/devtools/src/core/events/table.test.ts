@@ -4,9 +4,12 @@ import {
   EVENT_TYPES,
   GENERATED_FROM_VERSION,
 } from './event-table.generated';
+import { createRunBuilder } from '../normalizer/run-builder';
+import type { AguiEvent, Run } from '../model/types';
 import {
   DEPRECATED_EVENT_TYPES,
   chunkKindOf,
+  eventKindOf,
   getEventSpec,
   isDeprecatedEventType,
   isKnownEventType,
@@ -207,5 +210,60 @@ describe('chunkKindOf', () => {
     const chunkTypes = EVENT_TYPES.filter((t) => t.endsWith('_CHUNK'));
     expect(chunkTypes.length).toBe(3);
     for (const type of chunkTypes) expect(chunkKindOf(type)).toBeDefined();
+  });
+});
+
+/**
+ * The kind colours a Timeline row like the waterfall bar its event belongs to. The bars come from
+ * what the run builder folded, so the table is held to the builder rather than to a second list.
+ */
+describe('eventKindOf', () => {
+  /** What an event of this type changes on a run: the entries that a bar, or its end, is drawn from. */
+  function kindsFoldedBy(type: string): string[] {
+    const builder = createRunBuilder();
+    let seq = 0;
+    const fold = (eventType: string): void => {
+      const event: AguiEvent = {
+        type: eventType,
+        runId: 'r1',
+        threadId: 't1',
+        messageId: 'm1',
+        toolCallId: 'tc1',
+        toolCallName: 'lookup',
+        stepName: 'plan',
+        delta: 'x',
+      };
+      seq += 1;
+      builder.addRecord({ kind: 'event', seq, tMs: seq, connId: 'c1', raw: event, event, issues: [] });
+    };
+    const measure = (run: Run | undefined): Record<string, number> => ({
+      run: run === undefined ? 0 : run.outcome === 'finished' ? 2 : 1,
+      message: run?.messages.size ?? 0,
+      tool: run?.toolCalls.size ?? 0,
+      step: run?.steps.reduce((total, step) => total + (step.closed ? 2 : 1), 0) ?? 0,
+      error: run?.outcome === 'error' ? 1 : 0,
+    });
+
+    if (type !== 'RUN_STARTED') fold('RUN_STARTED');
+    if (type === 'STEP_FINISHED') fold('STEP_STARTED');
+    const before = measure(builder.getRun('r1'));
+    fold(type);
+    const after = measure(builder.getRun('r1'));
+    return Object.keys(after).filter((kind) => after[kind] !== before[kind]);
+  }
+
+  it.each([...EVENT_TYPES])('agrees with what the run builder makes of %s', (type) => {
+    const kind = eventKindOf(type);
+    expect(kindsFoldedBy(type)).toEqual(kind === undefined ? [] : [kind]);
+  });
+
+  it('gives each kind to at least one event', () => {
+    expect(new Set(EVENT_TYPES.map(eventKindOf))).toEqual(
+      new Set(['run', 'message', 'tool', 'step', 'error', undefined]),
+    );
+  });
+
+  it('has none for a type it does not know, or a prototype key', () => {
+    for (const type of ['NOT_A_REAL_EVENT', '', 'constructor']) expect(eventKindOf(type)).toBeUndefined();
   });
 });

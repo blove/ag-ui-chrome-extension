@@ -34,6 +34,8 @@ const TOKENS: Record<string, readonly [light: string, dark: string]> = {
   '--tp-info-text': ['#15253E', '#8FB3E8'],
   '--tp-json-string': ['#15253E', '#8FB3E8'],
   '--tp-json-number': ['#5A00C8', '#A98BF0'],
+  '--tp-shadow': ['rgba(0, 0, 0, 0.25)', 'rgba(0, 0, 0, 0.25)'],
+  '--tp-stripe': ['rgba(255, 255, 255, 0.45)', 'rgba(255, 255, 255, 0.45)'],
 };
 
 const rules = readRules(readStylesheet('theme/threadplane-tokens.css'));

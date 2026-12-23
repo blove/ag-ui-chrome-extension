@@ -4,7 +4,8 @@ import type { CaptureRecord, Issue, IssueSeverity } from '../../../core/model/ty
 import { VirtualList } from '../../common/virtual-list';
 import { useMeasuredHeight } from '../../common/layout';
 import { summarizeEvent } from '../../common/format';
-import { connectionDialects, issuesBySeq, visibleRecords } from '../../model/selectors';
+import { connectionDialects, issuesBySeq, recordKind, visibleRecords } from '../../model/selectors';
+import type { EventKind } from '../../../core/events/table';
 import type { Dialect } from '../../../core/normalizer/dialect';
 import { selectSeq, type PanelStore } from '../../model/store';
 import { usePanelState } from '../../model/use-panel-state';
@@ -50,6 +51,8 @@ interface EventRowProps {
   issues: Issue[];
   /** The row's connection's protocol: only a LangGraph frame takes the LangGraph summary (L14). */
   dialect: Dialect;
+  /** Undefined for an event of no kind, whose square is neutral so that the types still line up. */
+  kind: EventKind | undefined;
   selected: boolean;
   /** True for the one row in the tab order (the roving tabindex). */
   tabbable: boolean;
@@ -74,6 +77,7 @@ function EventRow({
   record,
   issues,
   dialect,
+  kind,
   selected,
   tabbable,
   focusSeqRef,
@@ -113,6 +117,7 @@ function EventRow({
       onClick={() => onSelect(record.seq)}
     >
       <span class="agui-event-row__seq">{record.seq}</span>
+      <span class="agui-event-row__kind" data-kind={kind} aria-hidden="true" />
       <span class="agui-event-row__type">{typeLabel(record)}</span>
       <span class="agui-event-row__summary">{summary}</span>
     </button>
@@ -222,22 +227,26 @@ export function EventList({ store, locateNonce }: EventListProps): JSX.Element {
            * rule, so this prop is the whole of the wiring.
            */
           follow={follow}
-          renderRow={(record, index) => (
-            // P7: keyed by `seq`, never by the array index — filtering reorders visible rows
-            // and `Issue.seq` refers to this number.
-            <EventRow
-              key={record.seq}
-              record={record}
-              issues={bySeq.get(record.seq) ?? []}
-              dialect={dialects.get(record.connId) ?? 'agui'}
-              selected={record.seq === state.selectedSeq}
-              tabbable={index === rovingIndex}
-              focusSeqRef={focusSeqRef}
-              onSelect={(seq) => {
-                store.update((prev) => selectSeq(prev, seq));
-              }}
-            />
-          )}
+          renderRow={(record, index) => {
+            const dialect = dialects.get(record.connId) ?? 'agui';
+            return (
+              // P7: keyed by `seq`, never by the array index — filtering reorders visible rows
+              // and `Issue.seq` refers to this number.
+              <EventRow
+                key={record.seq}
+                record={record}
+                issues={bySeq.get(record.seq) ?? []}
+                dialect={dialect}
+                kind={recordKind(state, record, dialect)}
+                selected={record.seq === state.selectedSeq}
+                tabbable={index === rovingIndex}
+                focusSeqRef={focusSeqRef}
+                onSelect={(seq) => {
+                  store.update((prev) => selectSeq(prev, seq));
+                }}
+              />
+            );
+          }}
         />
       )}
     </div>

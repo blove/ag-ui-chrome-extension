@@ -29,16 +29,23 @@
   --agui-fg: var(--tp-text);
   --agui-fg-muted: var(--tp-text-muted);
   --agui-border: var(--tp-border);
+  --agui-shadow: var(--tp-shadow);
+
+  --agui-button-bg: var(--tp-surface);
+  --agui-button-border: var(--tp-border-strong);
 
   /*
-   * The accent marks selection, and is the focus ring in the dark theme. It is never text: yellow is
-   * unreadable on a light ground. A pressed toggle or a primary action takes the pressed pair instead.
+   * The accent marks selection and nothing else. It is never text: yellow is unreadable on a light
+   * ground. A pressed toggle or a primary action takes the pressed pair instead, and a focus ring
+   * takes the focus colour, which is yellow only in the dark theme.
    */
   --agui-accent: var(--tp-signal);
+  --agui-focus: var(--tp-text);
   --agui-row-selected: var(--tp-selection);
   --agui-hover: var(--tp-surface-dim);
   --agui-row-hover: var(--tp-surface-dim);
   --agui-pressed-bg: var(--tp-text);
+  --agui-pressed-hover: var(--tp-text-secondary);
   --agui-pressed-fg: var(--tp-canvas);
 
   /*
@@ -66,6 +73,8 @@
   --agui-bar-message: var(--tp-kind-message);
   --agui-bar-tool: var(--tp-kind-tool);
   --agui-bar-step: var(--tp-kind-step);
+  --agui-bar-error: var(--tp-kind-error);
+  --agui-bar-stripe: var(--tp-stripe);
 
   --agui-json-key: var(--tp-text);
   --agui-json-string: var(--tp-json-string);
@@ -74,15 +83,17 @@
 }
 
 /*
- * Every other token already changes value with the theme. These three name a different token, because
+ * Every other token already changes value with the theme. The grounds name a different token, because
  * the design tokens step away from the ground in the opposite order: in light, `surface` is the ground
  * and `surface-dim` the hover; in dark, `surface` is the band and `surface-dim` is below the ground.
+ * The focus ring is yellow here because yellow is only too faint to see on a light ground.
  */
 @media (prefers-color-scheme: dark) {
   :root {
     --agui-surface: var(--tp-surface);
     --agui-hover: var(--tp-surface-tinted);
     --agui-row-hover: var(--tp-surface-tinted);
+    --agui-focus: var(--tp-signal);
   }
 }
 
@@ -110,8 +121,6 @@
 .agui-drop__target--over,
 .agui-drop__pick:hover,
 .agui-drop__partial,
-.agui-banner__action:hover,
-.agui-app__note-action:hover,
 .agui-json-node__toggle:hover,
 .agui-msg__locate:hover:not(:disabled),
 .agui-tool__status,
@@ -126,7 +135,6 @@
 .agui-ui__node:hover,
 .agui-ui__node[aria-pressed='true'],
 .agui-simulate__editor[aria-invalid='true'],
-.agui-simulate__arm-button:hover:not(:disabled),
 .agui-simulate__cancel:hover {
   --agui-fg-muted: var(--tp-text-secondary);
   --agui-json-keyword: var(--tp-text-secondary);
@@ -146,6 +154,17 @@ body {
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
   font-size: 12px;
   line-height: 1.5;
+}
+
+/* For every control with no focus rule of its own. The browser's default ring is blue. */
+:focus-visible {
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
+}
+
+/* A ticked box is a pressed state, so it is filled like one rather than in the browser's blue. */
+input[type='checkbox'] {
+  accent-color: var(--agui-pressed-bg);
 }
 
 /**
@@ -205,13 +224,14 @@ body {
   align-items: center;
   gap: 8px;
   min-height: 24px;
-  padding: 2px 8px;
+  padding: 4px 8px;
+  background: var(--agui-surface);
 }
 
 .agui-shell button:focus-visible,
 .agui-shell input:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
 }
 
 .agui-scope {
@@ -247,9 +267,9 @@ body {
   gap: 4px;
   font: inherit;
   color: var(--agui-fg);
-  background: var(--agui-surface);
-  border: 1px solid var(--agui-border);
-  border-radius: 4px;
+  background: var(--agui-button-bg);
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
   padding: 2px 8px;
   cursor: pointer;
   max-width: 220px;
@@ -277,7 +297,7 @@ body {
   background: var(--agui-surface-raised);
   border: 1px solid var(--agui-border);
   border-radius: 6px;
-  box-shadow: 0 4px 12px rgb(0 0 0 / 25%);
+  box-shadow: 0 4px 12px var(--agui-shadow);
 }
 
 .agui-run-selector__search {
@@ -286,9 +306,9 @@ body {
   font: inherit;
   color: var(--agui-fg);
   background: var(--agui-bg);
-  border: 1px solid var(--agui-border);
-  border-radius: 4px;
-  padding: 3px 6px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  padding: 4px 8px;
   margin-bottom: 4px;
 }
 
@@ -325,13 +345,13 @@ body {
  */
 .agui-run-option[data-active='true'] {
   background: var(--agui-hover);
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
 /* Selection is marked by a rule as well as a tint, so it survives a colour-blind reading. */
 .agui-run-option[aria-selected='true'] {
-  background: var(--agui-hover);
+  background: var(--agui-row-selected);
   box-shadow: inset 2px 0 0 var(--agui-accent);
 }
 
@@ -365,8 +385,9 @@ body {
 
 .agui-tabs {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   padding: 0 8px;
+  background: var(--agui-surface);
   border-bottom: 1px solid var(--agui-border);
 }
 
@@ -377,23 +398,22 @@ body {
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;
-  padding: 6px 10px;
+  padding: 8px;
   cursor: pointer;
 }
 
 .agui-tabs__tab:hover {
   color: var(--agui-fg);
-  background: var(--agui-hover);
 }
 
-/* The underline carries the selection on its own; the accent colour only reinforces it. */
+/* The text darkens as well, because yellow on the light band is too faint to carry this alone. */
 .agui-tabs__tab[aria-selected='true'] {
-  color: var(--agui-accent);
+  color: var(--agui-fg);
   border-bottom-color: var(--agui-accent);
 }
 
 .agui-tabs__tab:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -402,7 +422,7 @@ body {
 .agui-toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
   padding: 4px 8px;
 }
@@ -411,9 +431,9 @@ body {
   appearance: none;
   font: inherit;
   color: var(--agui-fg);
-  background: var(--agui-surface);
-  border: 1px solid var(--agui-border);
-  border-radius: 4px;
+  background: var(--agui-button-bg);
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
   padding: 2px 8px;
   cursor: pointer;
 }
@@ -428,9 +448,13 @@ body {
 }
 
 .agui-toolbar__button[aria-pressed='true']:not(:disabled) {
-  color: var(--agui-accent);
-  border-color: var(--agui-accent);
-  background: var(--agui-hover);
+  color: var(--agui-pressed-fg);
+  border-color: var(--agui-pressed-bg);
+  background: var(--agui-pressed-bg);
+}
+
+.agui-toolbar__button[aria-pressed='true']:hover:not(:disabled) {
+  background: var(--agui-pressed-hover);
 }
 
 .agui-toolbar__filter {
@@ -439,9 +463,9 @@ body {
   font: inherit;
   color: var(--agui-fg);
   background: var(--agui-surface-raised);
-  border: 1px solid var(--agui-border);
-  border-radius: 4px;
-  padding: 2px 6px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  padding: 2px 8px;
 }
 
 .agui-toolbar__dropped {
@@ -453,14 +477,14 @@ body {
 .agui-issue-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin-left: auto;
   font: inherit;
   font-variant-numeric: tabular-nums;
   color: var(--agui-fg-muted);
-  background: var(--agui-surface);
-  border: 1px solid var(--agui-border);
-  border-radius: 10px;
+  background: var(--agui-button-bg);
+  border: 1px solid var(--agui-button-border);
+  border-radius: 999px;
   padding: 2px 8px;
   cursor: pointer;
 }
@@ -557,7 +581,7 @@ body {
 }
 
 .agui-event-row:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -568,13 +592,50 @@ body {
   color: var(--agui-fg-muted);
 }
 
+/* Neutral until a kind says otherwise, so a row of no kind keeps its type in line with the rest. */
+.agui-event-row__kind {
+  flex: 0 0 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--agui-border);
+}
+
+.agui-event-row__kind[data-kind='run'] {
+  background: var(--agui-bar-run);
+}
+
+.agui-event-row__kind[data-kind='message'] {
+  background: var(--agui-bar-message);
+}
+
+.agui-event-row__kind[data-kind='tool'] {
+  background: var(--agui-bar-tool);
+}
+
+.agui-event-row__kind[data-kind='step'] {
+  background: var(--agui-bar-step);
+}
+
+.agui-event-row__kind[data-kind='error'] {
+  background: var(--agui-bar-error);
+}
+
+/*
+ * A type is any string the wire sent. The row is one line high, so a long one has to clip. The
+ * summary starts from zero width, which makes the type give way only once the summary has.
+ */
 .agui-event-row__type {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   font-weight: 600;
 }
 
 .agui-event-row__summary {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -773,17 +834,17 @@ li[data-severity='warning'] .agui-detail__severity {
 
 .agui-detail__raw button {
   padding: 2px 8px;
-  border: 1px solid var(--agui-border);
-  border-radius: 3px;
-  background: transparent;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  background: var(--agui-button-bg);
   color: var(--agui-fg);
   font: inherit;
   cursor: default;
 }
 
 .agui-detail__raw button:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
 }
 
 /* --- Timeline waterfall (P3) ---------------------------------------------
@@ -808,8 +869,8 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-waterfall__toggle:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
 }
 
 .agui-waterfall__empty {
@@ -843,19 +904,19 @@ li[data-severity='warning'] .agui-detail__severity {
 .agui-waterfall__track {
   position: relative;
   display: block;
-  height: 10px;
-  border-radius: 5px;
+  height: 8px;
+  border-radius: 4px;
   background: var(--agui-track);
 }
 
 .agui-waterfall__bar {
   position: absolute;
   top: 0;
-  height: 10px;
+  height: 8px;
   min-width: 2px;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: var(--agui-bar-run);
   cursor: default;
 }
@@ -877,20 +938,20 @@ li[data-severity='warning'] .agui-detail__severity {
 .agui-waterfall__bar[data-open='true'] {
   background-image: repeating-linear-gradient(
     135deg,
-    rgb(255 255 255 / 45%) 0 3px,
+    var(--agui-bar-stripe) 0 3px,
     transparent 3px 6px
   );
 }
 
 .agui-waterfall__bar[data-hovered='true'],
 .agui-waterfall__bar:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
 }
 
 .agui-waterfall__stall {
   position: absolute;
-  top: -3px;
+  top: -4px;
   height: 16px;
   min-width: 3px;
   padding: 0;
@@ -905,8 +966,8 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-waterfall__stall:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
 }
 
 .agui-waterfall__duration {
@@ -982,9 +1043,8 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-drop__target--over {
-  border-color: var(--agui-accent);
-  border-style: solid;
-  background: var(--agui-hover);
+  border-color: var(--agui-fg);
+  background: var(--agui-row-selected);
 }
 
 .agui-drop__hint {
@@ -994,10 +1054,10 @@ li[data-severity='warning'] .agui-detail__severity {
 
 .agui-drop__pick {
   font: inherit;
-  padding: 2px 10px;
-  border: 1px solid var(--agui-border);
-  border-radius: 3px;
-  background: var(--agui-surface-raised);
+  padding: 2px 8px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  background: var(--agui-button-bg);
   color: var(--agui-fg);
   cursor: pointer;
 }
@@ -1007,8 +1067,8 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-drop__pick:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
 }
 
 /*
@@ -1058,8 +1118,8 @@ li[data-severity='warning'] .agui-detail__severity {
 
 /* --- Capture banner (P11, design §5) -------------------------------------
  * Three honest states plus phase 1's "no capture layer" one. Under P11 every
- * capture-off state carries the Enable button, so all three take the accent
- * tint of the offer variant — a quieter treatment for the weakest signal would
+ * capture-off state carries the Enable button, so all three take the strong
+ * border of the offer variant — a quieter treatment for the weakest signal would
  * re-introduce exactly the "nothing here" reading P11 removed from the words.
  * The info variant, which has no action, stays untinted.
  */
@@ -1074,7 +1134,7 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-banner--offer {
-  border-color: var(--agui-accent);
+  border-color: var(--agui-fg);
 }
 
 .agui-banner__head {
@@ -1095,21 +1155,21 @@ li[data-severity='warning'] .agui-detail__severity {
 .agui-banner__action {
   font: inherit;
   margin-top: 8px;
-  padding: 3px 12px;
-  border: 1px solid var(--agui-accent);
-  border-radius: 3px;
-  background: var(--agui-surface-raised);
-  color: var(--agui-accent);
+  padding: 4px 12px;
+  border: 1px solid var(--agui-pressed-bg);
+  border-radius: 6px;
+  background: var(--agui-pressed-bg);
+  color: var(--agui-pressed-fg);
   cursor: pointer;
 }
 
 .agui-banner__action:hover {
-  background: var(--agui-hover);
+  background: var(--agui-pressed-hover);
 }
 
 .agui-banner__action:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
 }
 
 /* --- Session tab ---------------------------------------------------------
@@ -1269,7 +1329,7 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 .agui-app__tabpanel:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -1300,15 +1360,15 @@ li[data-severity='warning'] .agui-detail__severity {
 .agui-app__note-action {
   font: inherit;
   padding: 1px 8px;
-  border: 1px solid var(--agui-accent);
-  border-radius: 3px;
-  background: var(--agui-surface-raised);
-  color: var(--agui-accent);
+  border: 1px solid var(--agui-pressed-bg);
+  border-radius: 6px;
+  background: var(--agui-pressed-bg);
+  color: var(--agui-pressed-fg);
   cursor: pointer;
 }
 
 .agui-app__note-action:hover {
-  background: var(--agui-hover);
+  background: var(--agui-pressed-hover);
 }
 
 /* --- Empty states -------------------------------------------------------- */
@@ -1603,14 +1663,18 @@ code {
   font-weight: 400;
 }
 
+/* The rules between rows are borders, not a coloured ground showing through a gap: a failed row's tint
+   is translucent, so it would mix with that ground instead of with the panel's. */
 .agui-messages__list {
   display: flex;
   flex-direction: column;
-  gap: 1px;
   margin: 0;
   padding: 0;
   list-style: none;
-  background: var(--agui-border);
+}
+
+.agui-messages__list > * + * {
+  border-top: 1px solid var(--agui-border);
 }
 
 .agui-msg,
@@ -1676,9 +1740,9 @@ code {
 .agui-msg__locate {
   margin-left: auto;
   padding: 1px 8px;
-  border: 1px solid var(--agui-border);
-  border-radius: 3px;
-  background: var(--agui-surface);
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  background: var(--agui-button-bg);
   color: var(--agui-fg);
   font: inherit;
   font-size: 11px;
@@ -1915,7 +1979,8 @@ code {
   gap: 2px;
   align-items: stretch;
   margin: 8px;
-  padding: 3px;
+  /* Room for the selected tick's mark and the focus ring around it: this box clips at its edge. */
+  padding: 4px;
   border-radius: 3px;
   background: var(--agui-track);
   overflow-x: auto;
@@ -1947,8 +2012,8 @@ code {
 }
 
 /* A snapshot is where state was DECLARED rather than derived, so it reads as a
-   landmark. Tinted rather than outlined: the accent outline below is what says
-   "selected", and two accent-edged ticks in one strip is a strip that cannot say
+   landmark. Tinted rather than ringed: the yellow ring below is what says
+   "selected", and two ringed ticks in one strip is a strip that cannot say
    which position the reader is on. */
 .agui-scrub__tick[data-kind='snapshot'] {
   background: var(--agui-severity-info-bg);
@@ -1962,9 +2027,17 @@ code {
   color: var(--agui-bg);
 }
 
+/* A shadow rather than an outline, because the focused tick is always the selected one: the outline is
+   the focus ring, and it goes around this instead of replacing it. */
 .agui-scrub__tick[aria-checked='true'] {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  box-shadow: 0 0 0 2px var(--agui-accent);
+}
+
+/* Above the next tick, which would otherwise be painted over the ring. */
+.agui-scrub__tick:focus-visible {
+  position: relative;
+  outline: 2px solid var(--agui-focus);
+  z-index: 1;
 }
 
 /* ── The selected frame ─────────────────────────────────────────────────── */
@@ -2015,9 +2088,9 @@ code {
 .agui-state__locate {
   margin-left: auto;
   padding: 1px 8px;
-  border: 1px solid var(--agui-border);
-  border-radius: 3px;
-  background: var(--agui-surface);
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  background: var(--agui-button-bg);
   color: var(--agui-fg);
   font: inherit;
   font-size: 11px;
@@ -2231,7 +2304,7 @@ code {
 }
 
 .agui-runs__row:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -2333,8 +2406,9 @@ code {
 /*
  * A matrix per agent instance: signal names down the side, Threadplane events across the top in
  * `seq` order, a filled cell where that event wrote that signal. Every colour is a token, so both
- * schemes follow the DevTools theme unchanged. The lit fill is `--agui-accent` — a lit cell is a
- * fact about the app, not a finding, so it never borrows the danger or severity colours.
+ * schemes follow the DevTools theme unchanged. The lit fill is the text colour — a lit cell is a
+ * fact about the app, not a finding, so it never borrows the danger or severity colours, and not a
+ * selection, so it is not the accent either: that is what marks the selected column behind it.
  */
 .agui-signals {
   padding: 8px 12px 16px;
@@ -2455,7 +2529,7 @@ code {
 }
 
 .agui-signals__col:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -2477,9 +2551,14 @@ code {
 }
 
 .agui-signals__cell[data-lit='true'] {
-  background: var(--agui-accent);
+  background: var(--agui-fg);
   background-clip: content-box;
   padding: 3px;
+}
+
+/* The lit fill replaces the column's tint, so the tint is drawn back in the padding around the mark. */
+.agui-signals__cell[data-selected='true'][data-lit='true'] {
+  box-shadow: inset 0 0 0 3px var(--agui-row-selected);
 }
 
 /* Present for a screen reader, which cannot see the fill. */
@@ -2614,7 +2693,7 @@ code {
 }
 
 .agui-ui__basis[data-basis='exact'] {
-  color: var(--agui-accent);
+  color: var(--agui-fg);
 }
 
 .agui-ui__basis[data-basis='inferred'],
@@ -2663,7 +2742,7 @@ code {
 }
 
 .agui-ui__node:focus-visible {
-  outline: 2px solid var(--agui-accent);
+  outline: 2px solid var(--agui-focus);
   outline-offset: -2px;
 }
 
@@ -2754,15 +2833,15 @@ code {
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--agui-accent);
+  color: var(--agui-fg);
   font: inherit;
   text-decoration: underline;
   cursor: pointer;
 }
 
 .agui-ui__link:focus-visible {
-  outline: 2px solid var(--agui-accent);
-  outline-offset: 1px;
+  outline: 2px solid var(--agui-focus);
+  outline-offset: 2px;
 }
 
 .agui-ui__details {
@@ -2841,8 +2920,8 @@ code {
   font: inherit;
   color: var(--agui-fg);
   background: var(--agui-surface-raised);
-  border: 1px solid var(--agui-border);
-  border-radius: 3px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
 }
 
 .agui-simulate__editor-label {
@@ -2893,21 +2972,29 @@ code {
 .agui-simulate__arm-button,
 .agui-simulate__cancel {
   font: inherit;
-  padding: 3px 14px;
-  border: 1px solid var(--agui-accent);
-  border-radius: 3px;
-  background: var(--agui-surface-raised);
-  color: var(--agui-accent);
+  padding: 4px 16px;
+  border: 1px solid var(--agui-button-border);
+  border-radius: 6px;
+  background: var(--agui-button-bg);
+  color: var(--agui-fg);
   cursor: pointer;
 }
 
-.agui-simulate__arm-button:hover:not(:disabled),
 .agui-simulate__cancel:hover {
   background: var(--agui-hover);
 }
 
+.agui-simulate__arm-button:not(:disabled) {
+  border-color: var(--agui-pressed-bg);
+  background: var(--agui-pressed-bg);
+  color: var(--agui-pressed-fg);
+}
+
+.agui-simulate__arm-button:hover:not(:disabled) {
+  background: var(--agui-pressed-hover);
+}
+
 .agui-simulate__arm-button:disabled {
-  border-color: var(--agui-border);
   color: var(--agui-fg-muted);
   cursor: not-allowed;
 }
@@ -2942,11 +3029,12 @@ code {
 
 .agui-simulate__arm[data-state='armed'],
 .agui-simulate__arm[data-state='sent'] {
-  border-left-color: var(--agui-accent);
+  border-left-color: var(--agui-fg);
 }
 
+/* Its script is already playing, so quieter than one still waiting for a run. */
 .agui-simulate__arm[data-state='consumed'] {
-  border-left-color: var(--agui-bar-tool);
+  border-left-color: var(--agui-fg-muted);
 }
 
 .agui-simulate__arm[data-state='rejected'],
@@ -2971,7 +3059,7 @@ code {
 
 .agui-simulate__cancel {
   margin-left: auto;
-  padding: 1px 10px;
+  padding: 1px 8px;
 }
 
 .agui-simulate__arm-history,
