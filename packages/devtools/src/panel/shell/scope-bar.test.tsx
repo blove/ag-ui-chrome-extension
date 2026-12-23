@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { act, render, screen, within } from '@testing-library/preact';
+import { act, render, screen } from '@testing-library/preact';
 import type { Run, RunMetrics, RunOutcome } from '../../core/model/types';
 import { createPanelStore, selectScope } from '../model/store';
 import { initialPanelState } from '../model/panel-types';
@@ -41,6 +41,11 @@ function makeRun(
   };
 }
 
+/** The whole line. The run id is an element of its own, so a query by text would only see around it. */
+function summary(): string | null | undefined {
+  return screen.getByRole('status').querySelector('.agui-scope__summary')?.textContent;
+}
+
 const RUNS: Run[] = [
   makeRun('r_1', 't_1', 'finished'),
   makeRun('r_2', 't_1', 'aborted', metrics({ durationMs: 1840, ttftMs: 240 })),
@@ -53,8 +58,8 @@ describe('ScopeBar', () => {
     const store = createPanelStore({ ...initialPanelState(), runs: RUNS, scope: 'r_2' });
     render(<ScopeBar store={store} />);
 
-    const bar = screen.getByRole('status');
-    expect(within(bar).getByText('run r_2 of 4 · thread t_1 · aborted')).toBeTruthy();
+    expect(summary()).toBe('run r_2 of 4 · thread t_1 · aborted');
+    expect(document.querySelector('.agui-scope__run-id')?.textContent).toBe('r_2');
   });
 
   it('shows duration and TTFT for the scoped run', () => {
@@ -90,7 +95,7 @@ describe('ScopeBar', () => {
     const store = createPanelStore({ ...initialPanelState(), runs: RUNS, scope: 'r_9' });
     render(<ScopeBar store={store} />);
 
-    expect(screen.getByText('run r_9 · not in this capture')).toBeTruthy();
+    expect(summary()).toBe('run r_9 · not in this capture');
   });
 
   it('follows the store when the scope changes', () => {
@@ -101,6 +106,6 @@ describe('ScopeBar', () => {
       store.update((s) => selectScope(s, 'r_3'));
     });
 
-    expect(screen.getByText('run r_3 of 4 · thread t_2 · error')).toBeTruthy();
+    expect(summary()).toBe('run r_3 of 4 · thread t_2 · error');
   });
 });

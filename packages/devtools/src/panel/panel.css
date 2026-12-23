@@ -332,6 +332,10 @@ input[type='checkbox'] {
   white-space: nowrap;
 }
 
+.agui-scope__run-id {
+  font-family: var(--agui-font-mono);
+}
+
 .agui-scope__metrics {
   margin-left: auto;
   color: var(--agui-fg-muted);
@@ -358,8 +362,18 @@ input[type='checkbox'] {
   cursor: pointer;
   max-width: 220px;
   white-space: nowrap;
+}
+
+/* The ellipsis is on the text and not on the button, which is a flex box and would clip without one,
+   and take the caret with it. */
+.agui-run-selector__label {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.agui-run-selector__run-id {
+  font-family: var(--agui-font-mono);
 }
 
 .agui-run-selector__trigger:hover {

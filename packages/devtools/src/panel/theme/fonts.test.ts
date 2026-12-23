@@ -35,6 +35,12 @@ test('every font family is one of the two variables', () => {
   expect(declared('font-family').filter(({ value }) => !families.includes(value))).toEqual([]);
 });
 
+/** The same id in two faces, one of them in the list under the button, reads as two different things. */
+test('the shell sets a run id in mono everywhere it names one', () => {
+  const ids = ['.agui-run-option__id', '.agui-run-selector__run-id', '.agui-scope__run-id'];
+  expect(ids.filter((id) => !monoElements.has(id))).toEqual([]);
+});
+
 test('every weight has a file', () => {
   const shipped = ({ mono }: { mono: boolean }) => (mono ? ['400', '600'] : ['400', '500', '600']);
   expect(declared('font-weight').filter((rule) => !shipped(rule).includes(rule.value))).toEqual([]);

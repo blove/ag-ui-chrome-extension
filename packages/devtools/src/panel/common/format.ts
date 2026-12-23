@@ -102,11 +102,13 @@ export function summarizeEvent(record: CaptureRecord, dialect: Dialect = 'agui')
   // `raw` is the frame TEXT, which is how it differs from a payload that parsed to a non-object.
   if (event === null) return 'unparsed payload';
 
+  // Ids and names go in whole. Cut to the cap here, a long one would come out exactly at it, and
+  // `truncate` would return it with nothing to say it had been cut.
   const parts: string[] = [];
   const id = pickString(event, ID_KEYS);
-  if (id !== undefined) parts.push(sliceUnits(collapse(id), MAX_SUMMARY_CHARS));
+  if (id !== undefined) parts.push(collapse(id));
   const name = pickString(event, NAME_KEYS);
-  if (name !== undefined) parts.push(sliceUnits(collapse(name), MAX_SUMMARY_CHARS));
+  if (name !== undefined) parts.push(collapse(name));
   const value = pickValue(event, VALUE_KEYS);
   if (value !== undefined) {
     const rendered = renderValue(value);
@@ -137,7 +139,7 @@ function summarizeLangGraphValue(raw: unknown): string {
   if (!isRecord(first)) return renderValue(raw);
 
   const parts: string[] = [];
-  if (typeof first.id === 'string' && first.id !== '') parts.push(sliceUnits(collapse(first.id), MAX_SUMMARY_CHARS));
+  if (typeof first.id === 'string' && first.id !== '') parts.push(collapse(first.id));
 
   const content = first.content;
   const text =
@@ -165,7 +167,7 @@ function summarizeLangGraphValue(raw: unknown): string {
     parts.push(`reasoning ${renderValue(reasoning)}`);
   } else if (toolChunks.length > 0) {
     const name = toolChunks.map((chunk) => chunk.name).find((value) => typeof value === 'string' && value !== '');
-    if (typeof name === 'string') parts.push(sliceUnits(collapse(name), MAX_SUMMARY_CHARS));
+    if (typeof name === 'string') parts.push(collapse(name));
     const args = toolChunks.map((chunk) => (typeof chunk.args === 'string' ? chunk.args : '')).join('');
     parts.push(args === '' ? 'tool call' : `tool call args ${renderValue(args)}`);
   } else {
@@ -212,20 +214,6 @@ function renderValue(value: unknown): string {
 /** Newlines and runs of whitespace would break the single-line row. */
 function collapse(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
-}
-
-/**
- * `slice(0, max)` that refuses to cut a surrogate pair in half.
- *
- * Every branch that caps its own part before the parts are joined needs this: a part that
- * lands on exactly `max` units makes the joined text exactly `max` long, `truncate` returns
- * early on `text.length <= max`, and its repair never runs — so a half emoji reaches the row
- * and renders as a replacement box.
- */
-function sliceUnits(text: string, max: number): string {
-  const cut = text.slice(0, max);
-  const last = cut.charCodeAt(cut.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? cut.slice(0, -1) : cut;
 }
 
 export function truncate(text: string, max: number): string {

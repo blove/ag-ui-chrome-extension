@@ -216,6 +216,19 @@ describe('summarizeEvent', () => {
     }
   });
 
+  it('marks a cut id or name with an ellipsis, alone or before a value', () => {
+    for (const event of [
+      { type: 'TEXT_MESSAGE_START', messageId: 'm'.repeat(120) },
+      { type: 'STEP_STARTED', stepName: 's'.repeat(120) },
+      { type: 'TEXT_MESSAGE_CONTENT', messageId: 'm'.repeat(120), delta: 'hello' },
+    ]) {
+      const summary = summarizeEvent(eventRecord(event));
+      expect(summary).toBe(`${summary.charAt(0).repeat(79)}…`);
+    }
+    // One that fits exactly is not cut, so it is not marked.
+    expect(summarizeEvent(eventRecord({ type: 'TEXT_MESSAGE_START', messageId: 'm'.repeat(80) }))).toBe('m'.repeat(80));
+  });
+
   it('never truncates in the middle of a surrogate pair', () => {
     const summary = summarizeEvent(
       eventRecord({ type: 'TEXT_MESSAGE_CONTENT', delta: `${'a'.repeat(77)}😀😀` }),
