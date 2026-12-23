@@ -10,7 +10,6 @@ import type { Run, Issue, CaptureRecord } from '../../core/model/types';
 import type { JsonlHeader } from '../../core/jsonl/codec';
 import type { Ack } from '../../core/simulate/commands';
 import type { RegistrationState, RenderReports, RequestLine, SignalReports, SimDispatch } from '../../sw/protocol';
-import type { TabId } from '../tabs/registry';
 
 /** Where the panel's data came from. Drives empty states and which controls are live. */
 export type PanelSource =
@@ -67,8 +66,14 @@ export interface BinaryTransport {
   bytes: number;
 }
 
-/** Derived from the tab registry. A type-only import: the registry reaches the store at run time. */
-export type { TabId };
+/**
+ * The ids in `tabs/registry.ts`, written out rather than derived from it.
+ *
+ * Deriving them makes this file import the registry, and so every tab module: the harness, which
+ * imports this file for its data model, then typechecks the whole panel and fails on `chrome`.
+ * `registry.test.ts` fails the typecheck when the two lists differ.
+ */
+export type TabId = 'timeline' | 'runs' | 'state' | 'messages' | 'ui' | 'signals' | 'simulate' | 'session';
 
 /** `null` means "all runs". */
 export type RunScope = string | null;

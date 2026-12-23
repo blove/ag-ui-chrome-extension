@@ -1,18 +1,19 @@
 /**
  * Every panel tab, in one place.
  *
- * The strip, its keyboard movement, the panel bodies and `TabId` all derive from `TABS`, so adding a
- * tab is one module exporting a descriptor and one entry here.
+ * The strip, its keyboard movement and the panel bodies all derive from `TABS`. A new tab needs:
  *
- * `TabId` runs in a loop at the type level: the tab modules take a `PanelState`, whose `tab` is a
- * `TabId`, which comes from the tab modules. Each descriptor annotates `render` and `emptyState` so
- * that reading its id never waits on inferring what the tab draws. At run time there must be no loop:
- * tab modules and the store may import only types from here.
+ * 1. a module exporting its descriptor;
+ * 2. an entry in `TABS` below;
+ * 3. its id in the `TabId` union in `model/panel-types.ts`;
+ * 4. its place in the two tests that spell out the strip: its id in `CONTRACT` in `registry.test.ts`,
+ *    and its label in `shell/tab-strip.test.tsx`.
  *
- * The `chrome` reference is for the harness. It imports `panel-types`, whose `TabId` now brings the
- * whole panel into its typecheck, and its tsconfig loads only Node's types.
+ * The typecheck fails while 2 and 3 disagree, and those tests fail without 4.
+ *
+ * Tab modules and the store may import only types from here; a value would start a runtime cycle.
  */
-/// <reference types="chrome" />
+import type { TabId } from '../model/panel-types';
 import { simulateTab } from '../simulate/simulate';
 import { messagesTab } from './messages/messages';
 import { runsTab } from './runs/runs';
@@ -26,9 +27,9 @@ import { uiTab } from './ui/ui';
 /**
  * Check and order a set of tabs.
  *
- * The result keeps each tab's literal type, which is what makes `TabId` a union rather than
- * `string`, but not its position: sorting moves the entries, so a tuple type would name the wrong
- * tab at an index. It is non-empty because `tabById` needs a first tab to fall back to.
+ * The result keeps each tab's literal type, so the registered ids can be compared with `TabId`, but
+ * not its position: sorting moves the entries, so a tuple type would name the wrong tab at an index.
+ * It is non-empty because `tabById` needs a first tab to fall back to.
  *
  * Throws on a repeated id. Two tabs sharing one would share DOM ids, and `tabById` would only ever
  * reach the first.
@@ -56,8 +57,6 @@ export const TABS = defineTabs([
   simulateTab,
   sessionTab,
 ]);
-
-export type TabId = (typeof TABS)[number]['id'];
 
 /** A descriptor known to be in `TABS`. */
 export type RegisteredTab = TabDescriptor & { readonly id: TabId };

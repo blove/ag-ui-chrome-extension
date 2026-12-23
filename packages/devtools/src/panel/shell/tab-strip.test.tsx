@@ -41,7 +41,7 @@ describe('TabStrip', () => {
     expect(screen.getByRole('tab', { name: 'Session', selected: true })).toBeTruthy();
   });
 
-  it('keeps the deferred tabs selectable', () => {
+  it('selects Runs, State and Messages when clicked', () => {
     const store = createPanelStore(initialPanelState());
     render(<TabStrip store={store} />);
 

@@ -18,7 +18,10 @@ import type { PanelStore } from '../model/store';
  * `postMessage`.
  */
 export interface TabDeclaration {
-  /** Reaches the DOM as `agui-tab-<id>` and `agui-tabpanel-<id>`, which the visual gates select by. */
+  /**
+   * Reaches the DOM as `agui-tab-<id>`, which the gate scripts select tabs by, and as
+   * `agui-tabpanel-<id>`.
+   */
   readonly id: string;
   readonly label: string;
   /** Position in the strip, lowest first. Listing order in the registry does not matter. */

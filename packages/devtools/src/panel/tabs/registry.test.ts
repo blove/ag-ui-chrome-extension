@@ -1,14 +1,13 @@
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import type { PanelState, TabId } from '../model/panel-types';
+import type { TabId } from '../model/panel-types';
 import type { TabDeclaration, TabDescriptor } from './tab-context';
 import { defineTabs, tabById, tabPanelId, TABS } from './registry';
 
 /**
  * The tab ids, in strip order, written out by hand on purpose.
  *
- * Everything else derives this list from the registry, so nothing else can notice the registry
- * being wrong. The ids reach DOM ids, the visual gates and every `selectTab` caller; changing one is
- * a decision, and this is where it is made.
+ * `TabId` pins which ids there are; this pins their order. The ids reach DOM ids, the gate scripts and
+ * every `selectTab` caller; changing one is a decision, and this is where it is made.
  */
 const CONTRACT = ['timeline', 'runs', 'state', 'messages', 'ui', 'signals', 'simulate', 'session'] as const;
 
@@ -28,10 +27,9 @@ describe('the tab registry', () => {
     expect(TABS.map((t) => t.id)).toEqual([...CONTRACT]);
   });
 
-  it('types TabId as exactly the registered ids', () => {
+  it('registers exactly the ids in TabId', () => {
     // Checked by `pnpm typecheck`, not at run time: a tab added, removed or misspelled fails there.
-    expectTypeOf<TabId>().toEqualTypeOf<(typeof CONTRACT)[number]>();
-    expectTypeOf<PanelState['tab']>().toEqualTypeOf<TabId>();
+    expectTypeOf<(typeof TABS)[number]['id']>().toEqualTypeOf<TabId>();
     // @ts-expect-error — an id nobody registered. If this line stops erroring, TabId widened to string.
     const bad: TabId = 'nope';
     expect(TABS.some((t) => t.id === bad)).toBe(false);

@@ -19,7 +19,7 @@ export function TabStrip({ store }: TabStripProps): JSX.Element {
     store.update((s) => selectTab(s, tab));
   }
 
-  // Arrow-key movement is what makes `tablist` a single tab stop rather than five.
+  // Arrow-key movement is what makes `tablist` a single tab stop rather than one per tab.
   function onKeyDown(e: JSX.TargetedKeyboardEvent<HTMLDivElement>): void {
     const current = TABS.findIndex((t) => t.id === selectedId);
     let next = -1;
