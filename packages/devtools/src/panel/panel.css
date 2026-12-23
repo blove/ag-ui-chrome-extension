@@ -8,26 +8,128 @@
  * check caught it.
  *
  * Chrome propagates the DevTools theme to panel documents as `prefers-color-scheme`, so keying off
- * that is what actually tracks the theme. Light is the base and dark is the override, and both are
- * stated explicitly rather than relying on any inherited default.
+ * that is what actually tracks the theme.
+ *
+ * The colours themselves live in `theme/threadplane-tokens.css`, which states every one for light and
+ * for dark. This file maps them to the panel's own `--agui-*` names, once, in the block below, and
+ * its rules paint with only those names. `theme/contrast.test.ts` holds the resulting text pairs to 4.5:1.
  */
+
+@import './theme/threadplane-tokens.css';
 
 :root {
   color-scheme: light dark;
 
-  --agui-bg: #ffffff;
-  --agui-fg: #1f1f1f;
-  --agui-fg-muted: #5f6368;
-  --agui-border: #e0e0e0;
+  /* Grounds: the panel itself, and the chrome bands on it. */
+  --agui-bg: var(--tp-canvas);
+  --agui-surface: var(--tp-surface-tinted);
+  --agui-surface-raised: var(--tp-canvas);
+  --agui-track: var(--tp-track);
+
+  --agui-fg: var(--tp-text);
+  --agui-fg-muted: var(--tp-text-muted);
+  --agui-border: var(--tp-border);
+
+  /*
+   * The accent marks selection and nothing else, as a fill: yellow is unreadable as text on a light
+   * ground. A pressed toggle or a primary action takes the pressed pair instead.
+   */
+  --agui-accent: var(--tp-signal);
+  --agui-row-selected: var(--tp-selection);
+  --agui-hover: var(--tp-surface-dim);
+  --agui-row-hover: var(--tp-surface-dim);
+  --agui-pressed-bg: var(--tp-text);
+  --agui-pressed-fg: var(--tp-canvas);
+
+  /*
+   * Danger and warning are for the chrome: the issue badge and the per-run issue counts (P2). The
+   * severity trio is for data rows. They share values today and are named apart because P2 reserves
+   * the first pair. A border in the background's own tint reads as an edge, because the border is
+   * drawn over the background and the two tints add up.
+   */
+  --agui-danger: var(--tp-issue-text);
+  --agui-danger-bg: var(--tp-issue-bg);
+  --agui-danger-border: var(--tp-issue-bg);
+  --agui-warning: var(--tp-warning-text);
+  --agui-warning-bg: var(--tp-warning-bg);
+  --agui-warning-border: var(--tp-warning-bg);
+
+  --agui-severity-error: var(--tp-issue-text);
+  --agui-severity-error-bg: var(--tp-issue-bg);
+  --agui-severity-warning: var(--tp-warning-text);
+  --agui-severity-warning-bg: var(--tp-warning-bg);
+  --agui-severity-info: var(--tp-info-text);
+  --agui-severity-info-bg: var(--tp-info-bg);
+
+  /* Event kinds, the same in every tab. Fills only: the tool colour is the yellow. */
+  --agui-bar-run: var(--tp-kind-run);
+  --agui-bar-message: var(--tp-kind-message);
+  --agui-bar-tool: var(--tp-kind-tool);
+  --agui-bar-step: var(--tp-kind-step);
+
+  --agui-json-key: var(--tp-text);
+  --agui-json-string: var(--tp-json-string);
+  --agui-json-number: var(--tp-json-number);
+  --agui-json-keyword: var(--tp-text-muted);
 }
 
+/*
+ * Every other token already changes value with the theme. These three name a different token, because
+ * the design tokens step away from the ground in the opposite order: in light, `surface` is the ground
+ * and `surface-dim` the hover; in dark, `surface` is the band and `surface-dim` is below the ground.
+ */
 @media (prefers-color-scheme: dark) {
   :root {
-    --agui-bg: #1f1f1f;
-    --agui-fg: #e8eaed;
-    --agui-fg-muted: #9aa0a6;
-    --agui-border: #3c4043;
+    --agui-surface: var(--tp-surface);
+    --agui-hover: var(--tp-surface-tinted);
+    --agui-row-hover: var(--tp-surface-tinted);
   }
+}
+
+/*
+ * Muted text turns to the secondary colour on anything tinted. The muted grey passes 4.5:1 on the
+ * two grounds with nothing to spare, and drops to about 4.1:1 on a hovered, selected or annotated
+ * row in the light theme. Redefining the variables here reaches whatever muted text the row holds,
+ * so no child needs a rule of its own. `theme/contrast.test.ts` fails for a tinted rule that sets no
+ * text colour and is not listed.
+ */
+.agui-run-selector__trigger:hover,
+.agui-run-option:hover,
+.agui-run-option[data-active='true'],
+.agui-run-option[aria-selected='true'],
+.agui-toolbar__button:hover:not(:disabled),
+.agui-event-row:hover,
+.agui-event-row[data-severity='error'],
+.agui-event-row[data-severity='warning'],
+.agui-event-row[data-severity='info'],
+.agui-event-row[aria-selected='true'],
+.agui-event-row[data-severity][aria-selected='true'],
+.agui-detail__verdict li,
+.agui-detail__verdict li[data-severity='error'],
+.agui-detail__verdict li[data-severity='warning'],
+.agui-drop__target--over,
+.agui-drop__pick:hover,
+.agui-drop__partial,
+.agui-banner__action:hover,
+.agui-app__note-action:hover,
+.agui-json-node__toggle:hover,
+.agui-msg__locate:hover:not(:disabled),
+.agui-tool__status,
+.agui-tool[data-args='failed'],
+.agui-scrub__tick:hover,
+.agui-state__frame-kind,
+.agui-state__locate:hover,
+.agui-op[data-failed='true'],
+.agui-runs__row:hover,
+.agui-runs__row[aria-current='true'],
+.agui-signals__cell[data-selected='true'],
+.agui-ui__node:hover,
+.agui-ui__node[aria-pressed='true'],
+.agui-simulate__editor[aria-invalid='true'],
+.agui-simulate__arm-button:hover:not(:disabled),
+.agui-simulate__cancel:hover {
+  --agui-fg-muted: var(--tp-text-secondary);
+  --agui-json-keyword: var(--tp-text-secondary);
 }
 
 html,
@@ -86,40 +188,9 @@ body {
 
 /* ── Shell ──────────────────────────────────────────────────────────────────────────────────────
  *
- * Tokens for the three shell bands. Light is the base and dark is the override, matching the
- * existing block above: every colour is stated in both schemes, never inherited.
- *
- * Danger and warning exist only for the issue badge and the per-run issue counts (P2 reserves the
- * danger colour for issues — nothing else in the chrome may use it).
+ * P2 reserves the danger colour for issues: the issue badge and the per-run issue counts. Nothing
+ * else in the chrome may use it.
  */
-
-:root {
-  --agui-surface: #f8f9fa;
-  --agui-surface-raised: #ffffff;
-  --agui-hover: rgba(0, 0, 0, 0.06);
-  --agui-accent: #1a73e8;
-  --agui-danger: #c5221f;
-  --agui-danger-bg: #fce8e6;
-  --agui-danger-border: #f2b8b5;
-  --agui-warning: #8a5700;
-  --agui-warning-bg: #fef7e0;
-  --agui-warning-border: #f9d67a;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --agui-surface: #292a2d;
-    --agui-surface-raised: #35363a;
-    --agui-hover: rgba(255, 255, 255, 0.08);
-    --agui-accent: #8ab4f8;
-    --agui-danger: #f28b82;
-    --agui-danger-bg: #3b2422;
-    --agui-danger-border: #5c3330;
-    --agui-warning: #fdd663;
-    --agui-warning-bg: #3a2f16;
-    --agui-warning-border: #5c4a1e;
-  }
-}
 
 .agui-shell {
   display: flex;
@@ -450,56 +521,8 @@ body {
 }
 
 /* ---------------------------------------------------------------------------
- * Timeline tab. Light is the base and dark is the override, matching this
- * file's existing convention: Chrome propagates the DevTools theme to panel
- * documents as `prefers-color-scheme`, so both schemes are stated explicitly.
- *
- * `--agui-accent` is already declared identically by the shell block above and
- * is deliberately not repeated. The severity trio is stated separately from the
- * shell's `--agui-danger` / `--agui-warning` because those are reserved for the
- * chrome's issue badge (P2) and these tint data rows — same hues today, but
- * they are answerable to different contrast floors. Contrast was measured for
- * every pair below: the weakest is muted text on a tinted row at 4.65:1 (light)
- * and 4.84:1 (dark).
+ * Timeline tab
  * ------------------------------------------------------------------------- */
-
-:root {
-  --agui-row-selected: #d2e3fc;
-  --agui-row-hover: rgb(0 0 0 / 6%);
-  --agui-track: #f1f3f4;
-
-  --agui-severity-error: #b3261e;
-  --agui-severity-error-bg: #fce8e6;
-  --agui-severity-warning: #8a5100;
-  --agui-severity-warning-bg: #fef7e0;
-  --agui-severity-info: #1967d2;
-  --agui-severity-info-bg: #e8f0fe;
-
-  --agui-bar-run: #80868b;
-  --agui-bar-message: #1a73e8;
-  --agui-bar-tool: #188038;
-  --agui-bar-step: #8430ce;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --agui-row-selected: #1f3350;
-    --agui-row-hover: rgb(255 255 255 / 8%);
-    --agui-track: #2b2c2f;
-
-    --agui-severity-error: #f28b82;
-    --agui-severity-error-bg: #3a2321;
-    --agui-severity-warning: #fdd663;
-    --agui-severity-warning-bg: #38321e;
-    --agui-severity-info: #8ab4f8;
-    --agui-severity-info-bg: #1f2b3e;
-
-    --agui-bar-run: #9aa0a6;
-    --agui-bar-message: #8ab4f8;
-    --agui-bar-tool: #81c995;
-    --agui-bar-step: #c58af9;
-  }
-}
 
 .agui-event-list {
   min-width: 0;
@@ -764,8 +787,8 @@ li[data-severity='warning'] .agui-detail__severity {
 }
 
 /* --- Timeline waterfall (P3) ---------------------------------------------
- * Bar colours (`--agui-bar-*`) and `--agui-track` are declared once with the rest of the
- * Timeline palette above, in both schemes.
+ * Bar colours (`--agui-bar-*`) and `--agui-track` are declared once, with the rest of the
+ * palette at the top of this file.
  */
 
 .agui-waterfall {
@@ -1428,26 +1451,8 @@ code {
  * and, next milestone, State.
  *
  * The type colours are the whole point of drawing a tree rather than printing
- * `JSON.stringify`: `24` and `"24"` must not look alike. Contrast measured
- * against `--agui-surface` in both schemes; the weakest pair is the number hue
- * at 4.62:1 (light) and 5.10:1 (dark).
+ * `JSON.stringify`: `24` and `"24"` must not look alike.
  * ------------------------------------------------------------------------- */
-
-:root {
-  --agui-json-key: #8430ce;
-  --agui-json-string: #0b7261;
-  --agui-json-number: #1451b4;
-  --agui-json-keyword: #a3401b;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --agui-json-key: #c58af9;
-    --agui-json-string: #78d9c0;
-    --agui-json-number: #8ab4f8;
-    --agui-json-keyword: #f8a978;
-  }
-}
 
 .agui-json-tree {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -1530,11 +1535,9 @@ code {
 /* ---------------------------------------------------------------------------
  * Messages tab (requirements §9.4, design decisions M1–M5).
  *
- * The colours carry claims, so each is stated in both schemes and none of them
- * is the only signal: every tinted row also carries a phrase. `data-args` is
- * the M2 verdict and `data-flag="streaming"` is M4's, and both were measured
- * against the surface they sit on — the weakest pair is the streaming flag at
- * 4.68:1 (light) and 5.21:1 (dark).
+ * The colours carry claims, so none of them is the only signal: every tinted row
+ * also carries a phrase. `data-args` is the M2 verdict and `data-flag="streaming"`
+ * is M4's.
  * ------------------------------------------------------------------------- */
 
 .agui-messages {
@@ -2698,8 +2701,7 @@ code {
 }
 
 .agui-ui__badge[data-state='rendered'] {
-  border-color: var(--agui-bar-tool);
-  color: var(--agui-bar-tool);
+  color: var(--agui-fg);
 }
 
 .agui-ui__badge[data-state='fallback'] {
