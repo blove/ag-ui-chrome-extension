@@ -56,6 +56,38 @@ which must agree. `lg-reasoning` captures and settles in roughly 0.3–0.8 s.
 which reads `GET /plain-sse` — `data: {"tick":N}` frames that capture records but that are not
 AG-UI.
 
+## Acceptance against a real Threadplane build
+
+Local only, on demand. It proves what no fixture here can: that sessions from a real Threadplane
+build report to the extension, and take scripted runs from it.
+
+    pnpm --filter ag-ui-devtools build
+    pnpm --filter ag-ui-harness acceptance:threadplane <threadplane-checkout>
+
+The checkout is the argument, else `THREADPLANE_DIR`, else `~/repos/angular-agent-framework`:
+
+    THREADPLANE_DIR=~/repos/angular-agent-framework pnpm --filter ag-ui-harness acceptance:threadplane
+
+It needs its dependencies installed. If its `dist/libs` is missing or out of date, the script builds
+it with the checkout's own Nx, and writes nothing else there: `git status` has to read the same
+before and after.
+
+**Which Threadplane.** One newer than 0.5.0-rc.2. The pages create sessions as an app does,
+`createSession({ ...context, url })`, and since then that context carries `developmentTools`. An
+older build is refused, with a message that says what it lacks.
+
+| Threadplane | Signals reports |
+|---|---|
+| 0.3.4 to 0.3.7 | `v: 1` from both adapters, in Angular |
+| 0.4.0 to 0.5.0-rc.2 | None from an Angular app; React's `useAgentDevtools` sends `v: 1` |
+| Newer | `v: 1` from LangGraph sessions, `v: 2` from AG-UI ones, whose fields have had new names since 0.4 |
+
+| Page | What it proves |
+|---|---|
+| `acceptance/threadplane-page.ts` | An AG-UI and a LangGraph agent in Angular: each runs, switches threads and runs again, and the worker holds every report, in order, under one agent id. Then the Interrupt template drives both with no request to their endpoints, and an unarmed submit does make one. |
+| `acceptance/threadplane-react-page.ts` | The same template on an AG-UI session under `@threadplane/react`'s `AgentProvider`. |
+| `acceptance/threadplane-render-page.ts` | The render reports of an A2UI 1.0 surface and a json-render spec, and the UI tab's badges for both. |
+
 ## Tier B: recording from a real agent
 
 Local only. The key never enters CI (design decision H8), and every recorded event passes

@@ -4,6 +4,15 @@
 **Requirements:** [`docs/spec/ag-ui-devtools-v0.1.md`](../../spec/ag-ui-devtools-v0.1.md) §14.3, open question 3.
 **Decided with the user:** the hook lives inside existing Threadplane libraries (no new package); it reports names and timing only.
 
+> **2026-12-23 — reports now come in two versions.** G2 and G4 below describe `v: 1`, which is unchanged:
+> LangGraph sessions still send it, and it validates as it always has. Threadplane 0.4 replaced the
+> AG-UI store with a session whose fields have other names, so its AG-UI sessions send `v: 2`: the
+> same seven keys and bounds, with this vocabulary, in this order: `messages`, `status`, `error`,
+> `toolCalls`, `state`, `interrupts`, `subagents`, `plan`, `decisions`, `usage`, `decision`,
+> `inputBlocked`, `clientTools`. LangGraph's names are the same in both versions. Any other version
+> is rejected. The reports reach the extension from Threadplane versions newer than 0.5.0-rc.2,
+> through the session context's `developmentTools`, which replaces the hook G1 describes.
+
 ## 1. What can be observed
 
 Threadplane's agent signals are not externally introspectable, so §14.3 needs a page-side hook. In Threadplane 0.2.0 each adapter has one per-event choke point — LangGraph's `processEvent` (`libs/langgraph/src/lib/internals/stream-manager.bridge.ts`) and AG-UI's `onEvent` around `reduceEvent` (`libs/ag-ui/src/lib/to-agent.ts`) — and every state write goes through an observable place: LangGraph's `subjects` bag of BehaviorSubjects (`agent.fn.ts`), AG-UI's `ReducerStore` of `WritableSignal`s. The neutral signals are lazy `computed()`s that recompute when read, so what the hook attributes is **"which signals this event wrote"**, not "which recomputed" — the honest observable.
