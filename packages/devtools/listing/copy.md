@@ -46,8 +46,8 @@ This is a wire-level tool. It attaches to the protocol instead of the framework.
 - **Inspects** generative UI — A2UI and json-render surfaces as component trees, flagging types the app's catalog lacks
 - **Records and replays** — export a capture as `.agui.jsonl` and reopen it anywhere
 - **Turns a run into a test** — any capture exports as a TypeScript fixture module, and a
-  LangGraph run as a ready-to-run Threadplane spec that replays it through
-  `@threadplane/langgraph`'s `MockAgentTransport`
+  LangGraph run as a ready-to-run Threadplane spec for an Angular or a React app, which replays it
+  through `@threadplane/langgraph`'s `MockAgentTransport`
 - **Names the CopilotKit runtime** and the agents it reports, read from the `/info` response the
   page already fetches
 - **Flags** an enabled tab in the toolbar once it speaks AG-UI or LangGraph Platform
